@@ -5,3 +5,11 @@ workers_dev = false
 preview_urls = false
 
 routes = [{ pattern = "test-api.fengsy.cyou", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "ACCESS"
+class_name = "Access"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Access"]

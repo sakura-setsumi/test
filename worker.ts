@@ -1,4 +1,4 @@
-type Env = { TOAPIS_API_KEY:string, STUDIO_PASSWORD:string }
+type Env = { ACCESS:any, TOAPIS_API_KEY:string, STUDIO_PASSWORD:string }
 const model = "kling-4.0-flash"
 const endpoint = "https://api.toapis.cn/v1/"
 const videos = "videos/generations"
@@ -20,7 +20,31 @@ export default {
     if(path==="/api/health" && req.method==="GET")
       return json(200,{service:"framelab",modelReady:ready,model})
     if(!ready) return error(503,"服务尚未配置")
-    if(req.headers.get("X-Studio")!==env.STUDIO_PASSWORD) return error(403,"访问密码错误")
+    const code=req.headers.get("X-Studio")||""
+    const admin=code===env.STUDIO_PASSWORD
+    async function storage(op:string,key="",value?:unknown) {
+      const stub=env.ACCESS.get(env.ACCESS.idFromName("studio"))
+      const res=await stub.fetch("https://internal/",{method:"POST",body:JSON.stringify({op,key,value})})
+      return await res.json()
+    }
+    if(path==="/api/invites"){
+      if(!admin) return error(403,"请输入管理员密码")
+      if(req.method==="GET") return json(200,{items:await storage("list")})
+      if(req.method!=="POST") return error(405,"方法错误")
+      const body=await req.json().catch(()=>null) as any
+      if(/^[a-f0-9]{64}$/.test(body?.revoke)){
+        await storage("delete","code:"+body.revoke)
+        return json(200,{ok:true})
+      }
+      const name=String(body?.name||"").trim()
+      if(!name || name.length>40) return error(400,"请填写使用人备注")
+      const invite=crypto.randomUUID().replaceAll("-","")
+      const id=await digest(invite)
+      await storage("put","code:"+id,{name,id})
+      return json(201,{invite})
+    }
+    const owner=admin?"admin":/^[0-9a-f]{32}$/.test(code)?await digest(code):""
+    if(!admin && (!owner || !await storage("get","code:"+owner))) return error(403,"访问码无效或已停用")
     const create = path==="/api/videos"
     const task = /^\/api\/videos\/([A-Za-z0-9_-]{1,120})(\/download)?$/.exec(path)
     if(!create && !task) return error(404,"路径不存在")
@@ -46,7 +70,8 @@ export default {
         const size = Number(req.headers.get("Content-Length"))
         if(!size || size>26000000) return error(413,"素材总大小请控制在 25 MB 内")
         if(!req.headers.get("Content-Type")?.startsWith("multipart/form-data")) return error(400,"需要表单")
-        const form = await req.formData()
+        const form = await req.formData().catch(()=>null)
+        if(!form) return error(400,"无法解析上传表单")
         const prompt = String(form.get("prompt")||"").trim()
         const duration = Number(form.get("duration"))
         const images = form.getAll("images")
@@ -69,8 +94,10 @@ export default {
         const job = await upstream(videos,JSON.stringify(input))
         const id = job.id || job.task_id
         if(!id || !validId.test(id)) return error(502,"未收到任务编号，请检查 ToAPIs 记录后再试")
+        if(!admin) await storage("put","job:"+id,owner)
         return json(202,{id})
       }
+      if(!admin && await storage("get","job:"+task![1])!==owner) return error(403,"无权查看此任务")
       const state = await upstream(videos+"/"+task![1])
       if(state.status==="failed") return json(200,{status:"failed",message:"生成失败，请在 ToAPIs 查看任务详情"})
       if(state.status!=="completed") return json(200,{status:state.status==="queued"?"queued":"processing"})
@@ -86,4 +113,20 @@ export default {
       return e instanceof Response ? e : error(502,"服务响应异常，请先查看 ToAPIs 任务记录，避免重复计费")
     }
   }
+}
+export class Access {
+  store:any
+  constructor(state:any) { this.store=state.storage }
+  async fetch(req:Request) {
+    const {op,key,value}=await req.json() as any
+    if(op==="list") return Response.json([...((await this.store.list({prefix:"code:"})).values())])
+    if(op==="put") { await this.store.put(key,value); return Response.json(true) }
+    if(op==="delete") return Response.json(await this.store.delete(key))
+    return Response.json(await this.store.get(key) ?? null)
+  }
+}
+
+async function digest(code:string) {
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code))
+  return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("")
 }

@@ -13,3 +13,7 @@ Node.js 24 下使用 node test.mjs 运行模拟测试。使用 npx wrangler@4 lo
 GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /api/videos 使用 multipart/form-data，包含 prompt、duration，可选重复的 images、referenceVideo 和 sound。GET /api/videos/{id} 查询任务，完成后返回临时预览地址。GET /api/videos/{id}/download 下载成片。
 
 [接口文档](https://docs.toapis.cn/docs/zh/api-reference/videos/kling-4.0-flash/generation)
+
+## 分发访问码
+
+在访问码栏输入管理员密码，展开管理员面板，按使用人备注生成独立码。复制网址和访问码后私发。服务端使用 Durable Objects 保存码的摘要、备注及任务归属。每个码只能读取自己的任务，管理员可停用。访问码可被转发，没有单独的消费限额。所有用户的调用均由同一个 ToAPIs 账户支付。不要分享管理员密码。

@@ -3,7 +3,7 @@
 <title>帧间 · 视频工作台</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f4f6;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}header,main{max-width:1200px;margin:auto;padding:24px 4%}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #292a30}strong{font-size:21px;letter-spacing:1px}i,b{color:#c3fa75}small,p,span{color:#a5a7b2}main{display:grid;grid-template-columns:1fr 1.15fr;gap:26px}section,form{min-width:0}h2{font-size:17px;margin:0 0 20px}label{display:block;margin:16px 0 8px}button,textarea,a{font:inherit;color:inherit;background:#202126;border:1px solid #36373e;border-radius:12px;padding:11px;cursor:pointer;text-decoration:none}button:hover,a:hover,textarea:focus{border-color:#bcef72}textarea{resize:vertical;width:100%;cursor:text;outline:none}button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload{border-style:dashed;width:100%;padding:24px 8px;background:#191b1e}.upload b{display:block;font-size:24px}.active,#go{background:#c3fa75;color:#14200e;font-weight:700}#go{width:100%;margin-top:22px;font-size:16px;padding:14px}button:disabled{opacity:.6}#thumbs{display:flex;gap:8px;flex-wrap:wrap}#thumbs button{flex:none;padding:0;position:relative;margin-top:9px}img{width:66px;height:66px;object-fit:cover;display:block}em{position:absolute;right:0;top:0;background:#000a;padding:0 6px}section{background:#191a1f;border:1px solid #2b2c32;border-radius:20px;padding:22px;align-self:start}.screen{aspect-ratio:16/10;background:radial-gradient(ellipse at center,#293328,transparent 65%),#0e0f12;border-radius:14px;display:grid;place-items:center;text-align:center;overflow:hidden}.screen b{font-size:44px}video{width:100%;max-height:100%}#status{overflow-wrap:anywhere}a[aria-disabled=true]{opacity:.4;pointer-events:none}audio{width:100%} @media(max-width:760px){main{grid-template-columns:1fr}.row{gap:6px}header{padding:16px}}
-select,#pass{width:100%;padding:12px;background:#202126;color:white;border:1px solid #36373e;border-radius:10px}</style>
+select,#pass{width:100%;padding:12px;background:#202126;color:white;border:1px solid #36373e;border-radius:10px}details{margin-top:20px;border-top:1px solid #383942;padding-top:15px}summary{cursor:pointer}details input{min-width:0;width:60%;padding:10px;background:#111;color:white;border:1px solid #45454a;border-radius:8px}details .row{margin:12px 0}#people button{flex:none}#mentions{display:flex;gap:6px;overflow:auto;padding:8px;background:#27292e;border-radius:12px}#mentions[hidden]{display:none}#mentions button{flex:none;padding:5px}#thumbs small{display:block;color:#c3fa75;font-size:12px}em{padding:2px 8px}</style>
 <header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">正在连接…</span></header>
 <main><form id="editor">
 <h2>Kling 4.0 Flash · 720p</h2>
@@ -14,14 +14,19 @@ select,#pass{width:100%;padding:12px;background:#202126;color:white;border:1px s
 <label>参考素材 <small>可选 · 再次点击可移除</small></label>
 <div class="row"><button type="button" id="clip">＋ 参考视频</button><label><input type="checkbox" id="sound"> 保留视频原声</label></div>
 <input hidden type="file" id="ref" accept=".mp4,.mov"><small>MP4 / MOV · 3–20 秒 · 素材合计 ≤ 25 MB · 不支持独立音乐</small>
-<label for="prompt">画面提示词</label>
-<textarea id="prompt" required maxlength="2000" rows="4" placeholder="例如，镜头缓慢推向海边小屋，夕阳穿过薄雾，窗帘随风轻轻摆动。"></textarea>
+<label for="prompt">画面提示词 · 输入 @ 或点击图片引用</label>
+<textarea id="prompt" required maxlength="2000" rows="4" placeholder="例如，镜头缓慢推向海边小屋，夕阳穿过薄雾，窗帘随风轻轻摆动。"></textarea><div id="mentions" hidden></div>
 <label>视频时长</label><select id="times"></select>
-<label for="pass">访问密码</label><input type="password" autocomplete="current-password" id="pass" required placeholder="请输入工作台访问密码">
+<label for="pass">访问码</label><input type="password" autocomplete="current-password" id="pass" required placeholder="请输入工作台访问码">
 <p>点击生成将向 ToAPIs 上传所选素材和提示词，按实际调用计费。</p>
 <button id="go">✦　生成视频</button>
 </form>
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载视频</a></div>
-</section></main><script src="app.js?v=k4"></script></html>
+<details><summary>管理员 · 访问码管理</summary>
+<p>在创作区输入管理员密码，再加载名单。新码只显示一次，请私发给本人。</p>
+<button id="load">加载名单</button>
+<div class="row"><input id="person" maxlength="40" placeholder="使用人备注"><button id="issue">生成访问码</button></div>
+<div id="issued" hidden><input readonly id="token"><button id="copy">复制网址和访问码</button></div>
+<p id="notice" role="status"></p><div id="people"></div></details></section></main><script src="app.js?v=k5"></script></html>
 

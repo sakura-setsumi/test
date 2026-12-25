@@ -27,13 +27,18 @@ function addImages(list) {
     files.push(file)
     const tile = document.createElement('button')
     tile.type = 'button'
-    tile.title = '移除 ' + file.name
+    tile.title = '引用 ' + file.name
     const img = new Image()
     img.src = URL.createObjectURL(file)
     const close = document.createElement('em')
     close.textContent = '×'
-    tile.append(img, close)
-    tile.onclick = () => {
+    tile.append(img, close, document.createElement("small"))
+    tile.onclick = event => {
+      const index = [...el('thumbs').children].indexOf(tile)+1
+      if(event.target!==close) return insertImage(index)
+      const field = el('prompt')
+      field.value = field.value.replace(/@image_(\d+)/g,(tag,n)=>+n===index?'':+n>index?'@image_'+(n-1):tag)
+      el('mentions').hidden = true
       URL.revokeObjectURL(img.src)
       files.splice(files.indexOf(file),1)
       tile.remove()
@@ -43,7 +48,9 @@ function addImages(list) {
     updateCount()
   }
 }
-function updateCount(){ el('count').textContent = files.length + ' / 10' }
+function updateCount(){
+  el('thumbs').querySelectorAll('small').forEach((label,i)=>label.textContent='@image_'+(i+1))
+ el('count').textContent = files.length + ' / 10' }
 el('pick').onclick = () => el('images').click()
 el('images').onchange = e => { addImages(e.target.files); e.target.value = '' }
 el('pick').ondragover = e => e.preventDefault()
@@ -67,6 +74,7 @@ el('editor').onsubmit = async event => {
   event.preventDefault()
 
   const prompt = el('prompt').value.trim()
+  if([...prompt.matchAll(/@image_(\d+)/g)].some(m=>+m[1]<1 || +m[1]>files.length)) return report('提示词引用了不存在的图片')
   if (!prompt) return report('请填写画面提示词')
   if(!ready) await checkService()
   if(!ready) return report('服务暂不可用，未提交素材')
@@ -121,3 +129,81 @@ el('editor').onsubmit = async event => {
   finally { el('go').disabled = false }
 }
 
+
+const field = el('prompt')
+const menu = el('mentions')
+function insertImage(index) {
+  const end = field.selectionEnd
+  const start = field.selectionStart
+  const at = field.value.slice(0,start).match(/@(?:image_?\d*)?$/)?.[0] || ''
+  field.setRangeText('@image_'+index+' ',start-at.length,end,'end')
+  menu.hidden = true
+  field.focus()
+}
+function showImages() {
+  menu.hidden = !field.value.slice(0,field.selectionStart).endsWith('@')
+  if(menu.hidden) return
+  menu.replaceChildren()
+  if(!files.length) menu.textContent = '请先添加图片'
+  el('thumbs').querySelectorAll('img').forEach((img,i)=>{
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.append(img.cloneNode(), '@image_'+(i+1))
+    button.onclick = ()=>insertImage(i+1)
+    menu.append(button)
+  })
+}
+field.oninput = field.onclick = showImages
+field.onkeydown = e=>{
+  if(menu.hidden) return
+  if(e.key==='Escape') menu.hidden=true
+  if(e.key==='Enter' && files.length && !e.isComposing) {
+    e.preventDefault()
+    insertImage(1)
+  }
+}
+document.addEventListener('click',e=>{
+  if(e.target!==field && !menu.contains(e.target)) menu.hidden=true
+})
+
+async function manage(body) {
+  const headers={'X-Studio':el('pass').value.trim(),'Content-Type':'application/json'}
+  const endpoint=base+'/invites'
+  el('notice').textContent=''
+  el('issue').disabled=true
+  try {
+    if(body) {
+      const result=await request(endpoint,{method:'POST',headers,body:JSON.stringify(body)})
+      el('issued').hidden=!result.invite
+      el('token').value=result.invite||''
+      if(result.invite) el('person').value=''
+    }
+    const {items}=await request(endpoint,{headers})
+    el('people').replaceChildren()
+    el('notice').textContent='有效访问码 '+items.length+' 个'
+    for(const {name,id} of items) {
+      const row=document.createElement('div')
+      row.className='row'
+      const stop=document.createElement('button')
+      stop.textContent='停用'
+      stop.onclick=()=>{if(confirm('停用 '+name+' 的访问码？')) manage({revoke:id})}
+      row.append(name+' · '+id.slice(0,6),stop)
+      el('people').append(row)
+    }
+  } catch(e) {el('notice').textContent=e.message}
+  finally {el('issue').disabled=false}
+}
+el('load').onclick=()=>manage()
+el('issue').onclick=()=>manage({name:el('person').value})
+el('copy').onclick=async()=>{
+  try {
+    await navigator.clipboard.writeText('https://test.fengsy.cyou/\n访问码：'+el('token').value)
+    el('notice').textContent='已复制网址和访问码'
+  } catch { el('token').select() }
+}
+el('pass').oninput=()=>{
+  el('issued').hidden=true
+  el('token').value=''
+  el('people').replaceChildren()
+  el('notice').textContent=''
+}
