@@ -106,7 +106,7 @@ el('editor').onsubmit = async event => {
   if(!ready) return report('服务暂不可用，未提交素材')
   const video = el('ref').files[0]
   if(files.reduce((n,f)=>n+f.size,video?.size||0)>25000000) return report('素材合计不能超过 25 MB')
-  const compact=video && video.size>3000000 && el('compact').checked && !el('sound').checked
+  const compact=video && video.size>3000000 && el('compact').checked
   const duration = el('times').value
   const headers = {'X-Studio':el('pass').value.trim()}
   if(!confirm('确认向 ToAPIs 提交 '+duration+' 秒的付费生成任务？')) return
@@ -119,7 +119,8 @@ el('editor').onsubmit = async event => {
   let phase='上传素材'
   let job
   try {
-    const clip=compact?await compressVideo(video):video
+    const clip=video?await convertMedia(video,false,compact):null
+    if(clip && clip.size>25000000) throw Error("调整尺寸后超过 25 MB")
     for(const [i,file] of selected.entries()) {
       form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length,headers))
     }
@@ -151,16 +152,18 @@ el('editor').onsubmit = async event => {
         el('save').onclick = async e => {
           e.preventDefault()
           try {
+            const low=el('quality').value==='480'
             report('正在下载…')
             const res = await fetch(url+'/download',{headers})
             if(!res.ok) throw Error()
             const link = document.createElement('a')
-            link.href = URL.createObjectURL(await res.blob())
-            link.download = 'FrameLab.mp4'
+            const blob=await res.blob()
+            link.href = URL.createObjectURL(low?await convertMedia(blob,true):blob)
+            link.download = low?'FrameLab-480p.mp4':'FrameLab-720p.mp4'
             link.click()
             setTimeout(()=>URL.revokeObjectURL(link.href),60000)
             report('已发起下载')
-          } catch { report('下载失败，可在预览视频上右键另存为') }
+          } catch(err) { report('导出失败，请换新版 Chrome 或选择 720p 原片。'+err.message) }
         }
         el('save').removeAttribute('aria-disabled')
         return report('生成完成')
@@ -256,60 +259,43 @@ el('pass').oninput=()=>{
 }
 
 const compressed=new WeakMap()
-async function compressVideo(file) {
-  if(compressed.has(file)) return compressed.get(file)
-  const mime='video/mp4;codecs=avc1.42E01F'
-  if(!window.MediaRecorder?.isTypeSupported(mime) || !HTMLCanvasElement.prototype.captureStream)
-    throw Error('此浏览器无法编码 MP4，请关闭本地压缩或使用新版 Chrome')
-  const player=document.createElement('video')
-  player.muted=true
-  player.playsInline=true
-  const url=URL.createObjectURL(file)
-  let stream,recorder,frame,timer
-  try {
-    report('正在本地压缩，请保持页面在前台…')
-    await new Promise((resolve,reject)=>{
-      player.onloadeddata=resolve
-      player.onerror=()=>reject(Error('浏览器无法读取视频，请关闭本地压缩或转为 H.264'))
-      player.src=url
-    })
-    if(player.duration<3 || player.duration>20.1) throw Error('参考视频时长需为 3–20 秒')
-    const canvas=document.createElement('canvas')
-    const scale=Math.min(1,1280/Math.max(player.videoWidth,player.videoHeight))
-    canvas.width=2*Math.round(player.videoWidth*scale/2)
-    canvas.height=2*Math.round(player.videoHeight*scale/2)
-    const ctx=canvas.getContext('2d')
-    stream=canvas.captureStream(24)
-    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:1600000})
-    const chunks=[]
-    await new Promise((resolve,reject)=>{
-      const fail=()=>reject(Error('压缩失败，请保持页面在前台或关闭压缩'))
-      timer=setTimeout(fail,45000)
-      recorder.ondataavailable=e=>{if(e.data.size) chunks.push(e.data)}
-      recorder.onerror=player.onerror=fail
-      recorder.onstop=resolve
-      player.onended=()=>{if(recorder.state==='recording') recorder.stop()}
-      function draw(){
-        if(document.hidden) return fail()
-        ctx.drawImage(player,0,0,canvas.width,canvas.height)
-        report('本地压缩 '+Math.round(player.currentTime/player.duration*100)+'%')
-        if(!player.ended) frame=requestAnimationFrame(draw)
-      }
-      recorder.start()
-      draw()
-      player.play().catch(fail)
-    })
-    const out=new File(chunks,'reference.mp4',{type:'video/mp4'})
-    if(!out.size) throw Error('压缩结果为空，请关闭压缩后重试')
-    const result=out.size<file.size?out:file
-    compressed.set(file,result)
-    return result
-  } finally {
-    clearTimeout(timer)
-    cancelAnimationFrame(frame)
-    if(recorder?.state==='recording') recorder.stop()
-    stream?.getTracks().forEach(track=>track.stop())
-    player.pause()
-    URL.revokeObjectURL(url)
-  }
+function targetSize(w,h,low) {
+  const scale=low?480/Math.min(w,h):Math.max(720/w,Math.min(1,1280/Math.max(w,h)))
+  const even=n=>Math.max(2,Math.round(n*scale/2)*2)
+  return {width:even(w),height:even(h)}
 }
+async function convertMedia(file,low,compact=false) {
+  if(!low && compressed.get(file)?.compact===compact) return compressed.get(file).file
+  const m=await import('./media.mjs')
+  const input=new m.Input({formats:m.ALL_FORMATS,source:new m.BlobSource(file)})
+  try {
+    const track=await input.getPrimaryVideoTrack()
+    if(!track) throw Error('无法读取视频轨道')
+    const w=await track.getDisplayWidth(),h=await track.getDisplayHeight()
+    const fix=w<700 || w>4553 || track.codedWidth<700 || track.codedWidth>4553
+    if(!low) {
+      const seconds=await input.computeDuration()
+      if(seconds<3 || seconds>20.1) throw Error('参考视频时长需为 3–20 秒')
+      if(!compact && !fix) return file
+    }
+    const size=targetSize(w,h,low)
+    const target=new m.BufferTarget()
+    const output=new m.Output({format:new m.Mp4OutputFormat(),target})
+    const conversion=await m.Conversion.init({input,output,video:{
+      ...size,fit:'contain',codec:'avc',bitrate:low?1200000:1800000,
+      allowTransformationMetadata:false,forceTranscode:true
+    }})
+    if(!conversion.isValid || conversion.discardedTracks.length)
+      throw Error('当前浏览器无法完整转换视频和音轨，请使用新版 Chrome')
+    conversion.onProgress=p=>report((low?'导出 480p':'调整参考视频')+' · '+size.width+'×'+size.height+' · '+Math.round(p*100)+'%')
+    await conversion.execute()
+    if(!target.buffer?.byteLength) throw Error('转码结果为空')
+    const out=new File([target.buffer],'video.mp4',{type:'video/mp4'})
+    if(low) return out
+    const result=fix || out.size<file.size?out:file
+    compressed.set(file,{compact,file:result})
+    return result
+  } finally { input.dispose() }
+}
+el('quality').onchange=()=>{el('save').textContent='↓ 下载 '+el('quality').value+'p'}
+el('quality').onchange()

@@ -17,3 +17,7 @@ GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /
 ## 分发访问码
 
 在访问码栏输入管理员密码，展开管理员面板，按使用人备注生成独立码。复制网址和访问码后私发。服务端使用 Durable Objects 保存码的摘要、备注及任务归属。每个码只能读取自己的任务，管理员可停用。访问码可被转发，没有单独的消费限额。所有用户的调用均由同一个 ToAPIs 账户支付。不要分享管理员密码。
+
+## 导出分辨率
+
+生成与计费固定为 720p。下载时可选 720p 原片或 480p（短边 480 像素），本地转换需要浏览器支持 WebCodecs 和 H.264 编码。参考视频宽度不在 700–4553 像素时会尝试自动调整。运行 node sizes.test.mjs 检查尺寸计算。media.mjs 来自 mediabunny 1.66.8 的 dist/bundles/mediabunny.min.mjs，许可证见 MEDIA-LICENSE.txt。
