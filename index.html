@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f4f6;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}header,main{max-width:1200px;margin:auto;padding:24px 4%}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #292a30}strong{font-size:21px;letter-spacing:1px}i,b{color:#c3fa75}small,p,span{color:#a5a7b2}main{display:grid;grid-template-columns:1fr 1.15fr;gap:26px}section,form{min-width:0}h2{font-size:17px;margin:0 0 20px}label{display:block;margin:16px 0 8px}button,textarea,a{font:inherit;color:inherit;background:#202126;border:1px solid #36373e;border-radius:12px;padding:11px;cursor:pointer;text-decoration:none}button:hover,a:hover,textarea:focus{border-color:#bcef72}textarea{resize:vertical;width:100%;cursor:text;outline:none}button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload{border-style:dashed;width:100%;padding:24px 8px;background:#191b1e}.upload b{display:block;font-size:24px}.active,#go{background:#c3fa75;color:#14200e;font-weight:700}#go{width:100%;margin-top:22px;font-size:16px;padding:14px}button:disabled{opacity:.6}#thumbs{display:flex;gap:8px;flex-wrap:wrap}#thumbs button{flex:none;padding:0;position:relative;margin-top:9px}img{width:66px;height:66px;object-fit:cover;display:block}em{position:absolute;right:0;top:0;background:#000a;padding:0 6px}section{background:#191a1f;border:1px solid #2b2c32;border-radius:20px;padding:22px;align-self:start}.screen{aspect-ratio:16/10;background:radial-gradient(ellipse at center,#293328,transparent 65%),#0e0f12;border-radius:14px;display:grid;place-items:center;text-align:center;overflow:hidden}.screen b{font-size:44px}video{width:100%;max-height:100%}#status{overflow-wrap:anywhere}a[aria-disabled=true]{opacity:.4;pointer-events:none}audio{width:100%} @media(max-width:760px){main{grid-template-columns:1fr}.row{gap:6px}header{padding:16px}}
 </style>
-<header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span>工作台 · 模型未接入</span></header>
+<header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">工作台 · 模型未接入</span></header>
 <main><form id="editor">
 <h2>创作设置</h2>
 <div class="row">图片素材<small id="count">0 / 12</small></div>
@@ -22,3 +22,4 @@
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载视频</a></div>
 </section></main><script src="app.js"></script></html>
+

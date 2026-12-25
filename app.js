@@ -1,4 +1,18 @@
-const api = null // 接入后改为 "/api/videos"
+const base = "https://test-api.fengsy.cyou/api"
+const api = base + "/videos"
+let ready = false
+async function checkService() {
+  const label = document.getElementById("connection")
+  try {
+    const data = await request(base + "/health", {signal:AbortSignal.timeout(8000)})
+    if (data.service !== "framelab") throw Error()
+    ready = data.modelReady === true
+    label.textContent = ready ? "工作台 · 可生成" : "接口已连接 · 模型未接入"
+  } catch {
+    label.textContent = "接口未连接 · 本地预览"
+  }
+}
+checkService()
 const el = id => document.getElementById(id)
 const report = text => el('status').textContent = text
 const files = []
@@ -66,7 +80,7 @@ el('editor').onsubmit = async event => {
   if (!files.length) return report('请至少上传一张图片')
   const prompt = el('prompt').value.trim()
   if (!prompt) return report('请填写画面提示词')
-  if (!api) return report('素材已就绪。模型尚未接入，文件仅保留在本页。')
+  if (!ready) return report('素材已就绪。模型尚未接入，文件仅保留在本页。')
   const form = new FormData()
   files.forEach(file => form.append('images',file))
   for (const [name,id] of [['referenceVideo','ref'],['music','music']]) {
@@ -97,3 +111,4 @@ el('editor').onsubmit = async event => {
   } catch(error) { report(error.message) }
   finally { el('go').disabled = false }
 }
+

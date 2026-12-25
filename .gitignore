@@ -1,3 +1,7 @@
 *.class
 .env
 .idea/
+.wrangler/
+node_modules/
+.dev.vars*
+.env.*
