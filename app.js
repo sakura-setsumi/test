@@ -15,6 +15,16 @@ async function checkService() {
 checkService()
 const el = id => document.getElementById(id)
 const report = text => el('status').textContent = text
+const scene=el('scene')
+const originalHint=el('prompt').placeholder
+function syncScene(){
+  const salon=scene.value==='salon'
+  el('sceneHint').hidden=!salon
+  el('prompt').required=!salon
+  el('prompt').placeholder=salon?'选填，例如，假发款式参考 @image_1，调整动作参考 @video_1。':originalHint
+}
+scene.onchange=syncScene
+syncScene()
 const files = []
 const isMuse=()=>el('model').value==='muse-video-2'
 const maxImages=()=>isMuse()?20:10
@@ -124,7 +134,7 @@ el('editor').onsubmit = async event => {
 
   const prompt = el('prompt').value.trim()
   if([...prompt.matchAll(/@image_(\d+)/g)].some(m=>+m[1]<1 || +m[1]>files.length)) return report('提示词引用了不存在的图片')
-  if (!prompt) return report('请填写画面提示词')
+  if (!prompt && !scene.value) return report('请填写画面提示词')
   if(!ready) await checkService()
   if(!ready) return report('服务暂不可用，未提交素材')
   const video = el('ref').files[0]
@@ -140,6 +150,7 @@ el('editor').onsubmit = async event => {
   const selected=[...files]
   form.append('model',el('model').value)
   if(!muse) form.append('sound',el('sound').checked)
+  form.append('scene',scene.value)
   form.append('prompt',prompt)
   form.append('duration',duration)
   el('go').disabled = true

@@ -1,6 +1,6 @@
 import worker from "./worker.ts"
 import assert from "node:assert/strict"
-const env={TOAPIS_API_KEY:"mock",STUDIO_PASSWORD:"local"}
+const env={SALON_PROMPT:"【理发店场景】模拟预设",TOAPIS_API_KEY:"mock",STUDIO_PASSWORD:"local"}
 async function run(path,method,status,body,password="local"){
   const headers={"X-Studio":password}
   const req=new Request("https://example.org/api/"+path,{method,body,headers})
@@ -69,3 +69,22 @@ refs.set('duration','4')
 await run('videos','POST',202,refs)
 refs.set('model','unknown')
 await run('videos','POST',400,refs)
+const salon=new FormData()
+salon.set('duration','8')
+salon.set('scene','salon')
+await run('videos','POST',202,salon)
+assert.equal(input.prompt,env.SALON_PROMPT)
+
+assert.ok(!input.prompt.includes('补充要求'))
+for(const model of ['kling-4.0-flash','muse-video-2']){
+  refs.set('model',model)
+  refs.set('scene','salon')
+  await run('videos','POST',202,refs)
+  assert.ok(input.prompt.startsWith('【理发店场景】'))
+  assert.ok(input.prompt.endsWith(model==='muse-video-2'?'参考 @Image1 和 @Video1':'参考 @image_1 和 @video_1'))
+}
+salon.set('scene','other')
+await run('videos','POST',400,salon)
+salon.delete('scene')
+await run('videos','POST',400,salon)
+

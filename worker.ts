@@ -1,5 +1,7 @@
-type Env = { ACCESS:any, TOAPIS_API_KEY:string, STUDIO_PASSWORD:string }
+type Env = { SALON_PROMPT?:string, ACCESS:any, TOAPIS_API_KEY:string, STUDIO_PASSWORD:string }
 const model = "kling-4.0-flash"
+
+
 const museModel = "muse-video-2"
 const endpoint = "https://api.toapis.cn/v1/"
 const videos = "videos/generations"
@@ -88,7 +90,12 @@ export default {
         }
         const form = await req.formData().catch(()=>null)
         if(!form) return error(400,"无法解析上传表单")
-        const prompt = String(form.get("prompt")||"").trim()
+        const scene=form.get("scene") ?? ""
+        if(scene!=="" && scene!=="salon") return error(400,"未知场景")
+        const extra=String(form.get("prompt")||"").trim()
+        const salonPrompt=env.SALON_PROMPT?.trim()
+        if(scene==="salon" && !salonPrompt) return error(503,"理发店场景暂不可用")
+        const prompt=scene==="salon" ? [salonPrompt,extra && "【补充要求】\n"+extra].filter(Boolean).join("\n\n") : extra
         const selected=form.get("model") ?? model
         if(selected!==model && selected!==museModel) return error(400,"暂不支持该模型")
         const muse=selected===museModel
@@ -96,7 +103,7 @@ export default {
         const duration = Number(form.get("duration"))
         const images = form.getAll("images")
         const video = form.get("referenceVideo")
-        if(!prompt || prompt.length>2000 || !Number.isInteger(duration) || duration<(muse?4:3) || duration>(muse?30:20))
+        if(!prompt || extra.length>2000 || !Number.isInteger(duration) || duration<(muse?4:3) || duration>(muse?30:20))
           return error(400,"请检查提示词和时长")
         if(images.length>limit || images.some(f=>!(f instanceof File && f.size && /^image\/(png|jpeg)$/.test(f.type) && /\.(png|jpe?g)$/i.test(f.name))))
           return error(400,"最多 "+limit+" 张 JPG 或 PNG")
@@ -165,3 +172,4 @@ async function digest(code:string) {
   const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code))
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("")
 }
+

@@ -24,3 +24,4 @@ GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /
 
 生成与计费固定为 720p。下载直接保存 720p 原片。输入 @ 可选择图片或参考视频。参考视频宽度不在 700–4553 像素时会尝试自动调整。运行 node sizes.test.mjs 检查尺寸计算。media.mjs 来自 mediabunny 1.66.8 的 dist/bundles/mediabunny.min.mjs，许可证见 MEDIA-LICENSE.txt。
 
+场景预设默认关闭。选择理发店场景时，Worker 使用 SALON_PROMPT 中的文本，在其后追加可选的前台提示词。部署时通过 Workers Secrets 单独配置该值。
