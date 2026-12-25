@@ -1,15 +1,46 @@
 import worker from "./worker.ts"
 import assert from "node:assert/strict"
-const origin = "https://test.fengsy.cyou"
-for (const [method,path,status,action] of [
-  ["GET","health",200],["POST","videos",501,"create"],
-  ["GET","videos/abc",501,"status"],["GET","videos/abc/download",501,"download"],
-  ["GET","videos",405],["OPTIONS","videos",204],["GET","other",404]
-]) {
-  const response = worker.fetch(new Request(origin+"/api/"+path,{method}))
+const env={TOAPIS_API_KEY:"mock",STUDIO_PASSWORD:"local"}
+async function run(path,method,status,body,password="local"){
+  const headers={"X-Studio":password}
+  const req=new Request("https://example.org/api/"+path,{method,body,headers})
+  if(body) req.headers.set("Content-Length",String((await req.clone().arrayBuffer()).byteLength))
+  const response=await worker.fetch(req,env)
   assert.equal(response.status,status)
-  assert.equal(response.headers.get("Access-Control-Allow-Origin"),origin)
-  if(action) assert.equal((await response.json()).action,action)
-  if(path==="health") assert.equal((await response.json()).modelReady,false)
   console.log(method,path,status)
+  return response
 }
+let input
+globalThis.fetch=async(url,options)=>{
+  if(url.startsWith("https://media.example/")){
+    assert.equal(options,undefined)
+    return new Response("mp4")
+  }
+  assert.equal(options.headers.get("Authorization"),"Bearer mock")
+  if(url.includes("/uploads/")) return Response.json({data:{url:"https://media.example/file"}})
+  if(options.body){
+    input=JSON.parse(options.body)
+    return Response.json({id:"abc"})
+  }
+  return Response.json({status:"completed",result:{data:[{url:"https://media.example/out"}]}})
+}
+await run("health","GET",200)
+await run("videos","OPTIONS",204)
+await run("videos","POST",403,null,"wrong")
+const form=new FormData()
+form.set("prompt","镜头向前")
+form.set("duration","30")
+await run("videos","POST",400,form)
+form.set("duration","5")
+await run("videos","POST",202,form)
+assert.equal(input.model,"kling-4.0-flash")
+assert.equal(input.metadata,undefined)
+form.append("images",new File(["jpg"],"x.jpg",{type:"image/jpeg"}))
+form.append("referenceVideo",new File(["mp4"],"x.mp4",{type:"video/mp4"}))
+form.set("sound","true")
+await run("videos","POST",202,form)
+assert.equal(input.image_urls.length,1)
+assert.equal(input.video_urls.length,1)
+assert.equal(input.metadata.keep_original_sound,true)
+assert.equal((await (await run("videos/abc","GET",200)).json()).status,"completed")
+assert.equal(await (await run("videos/abc/download","GET",200)).text(),"mp4")

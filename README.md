@@ -1,19 +1,15 @@
 # 帧间 FrameLab
 
-前端 https://test.fengsy.cyou 由 GitHub Pages 发布。TypeScript 后端由 Cloudflare Workers 托管，独立部署。无需 Java 或常驻服务器。
+https://test.fengsy.cyou 通过 GitHub Pages 托管。后端 https://test-api.fengsy.cyou 使用 Cloudflare Workers 和 ToAPIs Kling 4.0 Flash。
 
-页面只请求 GET https://test-api.fengsy.cyou/api/health 。返回 modelReady 为 false 时，素材不会离开浏览器。健康检查失败时保留本地预览。
+## 使用
 
-## 开发和部署
+支持纯文本、最多十张 JPG/PNG 和一段 MP4/MOV 参考视频。素材合计最多 25 MB。通过 @image_1、@video_1 引用素材。输出 720p、3–20 秒。可保留视频原声，不支持单独上传音频。提交会将素材上传至 ToAPIs 并按平台规则计费，请及时下载成片。访问密码拥有生成及查询权限，请勿公开。
 
-使用 Node.js 24。运行 node test.mjs 检查接口，运行 node --check app.js 检查前端语法。可直接打开 index.html 预览布局。
+## 部署
 
-提交到 main 更新静态站点。修改 worker.ts 后在项目目录运行 npx wrangler@4 login 和 npx wrangler@4 deploy 发布接口。wrangler.toml 指定接口子域名，前端域名保持不变。
+Node.js 24 下使用 node test.mjs 运行模拟测试。使用 npx wrangler@4 login 登录，配置 wrangler.toml 的域名、app.js 的 base 和 worker.ts 的允许来源。通过 wrangler secret put 分别设置 TOAPIS_API_KEY 和 STUDIO_PASSWORD。使用 npx wrangler@4 deploy 发布后端。前端由 main 分支自动发布。
 
-## 接口约定
-当前以下接口均返回 HTTP 501 和 JSON message。实现后将健康检查的 modelReady 改为 true。模型密钥只能放在 Workers Secrets 中。上线前补充身份认证、文件校验、大小限制和任务权限检查。
+GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /api/videos 使用 multipart/form-data，包含 prompt、duration，可选重复的 images、referenceVideo 和 sound。GET /api/videos/{id} 查询任务，完成后返回临时预览地址。GET /api/videos/{id}/download 下载成片。
 
-- POST /api/videos 使用 multipart/form-data。images 重复字段，1 至 12 张。referenceVideo 和 music 各可选一个。prompt 必填，duration 为 5、10、15、30 秒之一。预期 202 {"id":"abc"}。
-- GET /api/videos/abc 返回 {"status":"queued"}，状态可为 queued、processing、completed、failed。失败时附 message。
-- GET /api/videos/abc/download 返回 video/mp4，支持 Range 以便预览和拖动。下载由响应头 Content-Disposition: attachment 触发，预览需提供可内联播放的地址。
-
+[接口文档](https://docs.toapis.cn/docs/zh/api-reference/videos/kling-4.0-flash/generation)
