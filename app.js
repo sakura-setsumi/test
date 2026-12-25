@@ -60,9 +60,17 @@ for (const [id, input] of [['clip','ref']]) {
   button.onclick = () => {
     if (!picker.files.length) return picker.click()
     picker.value = ''
+    el('mentionVideo').hidden=true
+    field.value=field.value.replace(/@video_1(?!\d)/g,'')
+    el('sound').checked=false
+    menu.hidden=true
     button.textContent = label
   }
-  picker.onchange = () => button.textContent = picker.files.length ? '× ' + picker.files[0].name : label
+  picker.onchange = () => {
+    el('mentionVideo').hidden=!picker.files.length
+    button.textContent=picker.files.length?'× '+picker.files[0].name:label
+  }
+  el('mentionVideo').onclick=()=>insertMention('@video_1')
 }
 async function request(url, options) {
   const response = await fetch(url,options)
@@ -105,6 +113,7 @@ el('editor').onsubmit = async event => {
   if(!ready) await checkService()
   if(!ready) return report('服务暂不可用，未提交素材')
   const video = el('ref').files[0]
+  if([...prompt.matchAll(/@video_(\d+)/g)].some(m=>!video || m[1]!=='1')) return report('请先添加参考视频并使用 @video_1')
   if(files.reduce((n,f)=>n+f.size,video?.size||0)>25000000) return report('素材合计不能超过 25 MB')
   const compact=video && video.size>3000000 && el('compact').checked
   const duration = el('times').value
@@ -119,7 +128,7 @@ el('editor').onsubmit = async event => {
   let phase='上传素材'
   let job
   try {
-    const clip=video?await convertMedia(video,false,compact):null
+    const clip=video?await convertMedia(video,compact):null
     if(clip && clip.size>25000000) throw Error("调整尺寸后超过 25 MB")
     for(const [i,file] of selected.entries()) {
       form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length,headers))
@@ -152,18 +161,17 @@ el('editor').onsubmit = async event => {
         el('save').onclick = async e => {
           e.preventDefault()
           try {
-            const low=el('quality').value==='480'
             report('正在下载…')
             const res = await fetch(url+'/download',{headers})
             if(!res.ok) throw Error()
             const link = document.createElement('a')
             const blob=await res.blob()
-            link.href = URL.createObjectURL(low?await convertMedia(blob,true):blob)
-            link.download = low?'FrameLab-480p.mp4':'FrameLab-720p.mp4'
+            link.href = URL.createObjectURL(blob)
+            link.download = 'FrameLab-720p.mp4'
             link.click()
             setTimeout(()=>URL.revokeObjectURL(link.href),60000)
             report('已发起下载')
-          } catch(err) { report('导出失败，请换新版 Chrome 或选择 720p 原片。'+err.message) }
+          } catch(err) { report('下载失败，请重试。'+err.message) }
         }
         el('save').removeAttribute('aria-disabled')
         return report('生成完成')
@@ -182,19 +190,29 @@ el('editor').onsubmit = async event => {
 
 const field = el('prompt')
 const menu = el('mentions')
-function insertImage(index) {
+function insertImage(index) { insertMention('@image_'+index) }
+function insertMention(tag) {
   const end = field.selectionEnd
   const start = field.selectionStart
   const at = field.value.slice(0,start).match(/@(?:image_?\d*)?$/)?.[0] || ''
-  field.setRangeText('@image_'+index+' ',start-at.length,end,'end')
+  field.setRangeText(tag+' ',start-at.length,end,'end')
   menu.hidden = true
   field.focus()
 }
-function showImages() {
+function showMentions() {
   menu.hidden = !field.value.slice(0,field.selectionStart).endsWith('@')
   if(menu.hidden) return
   menu.replaceChildren()
-  if(!files.length) menu.textContent = '请先添加图片'
+  const clip=el('ref').files[0]
+  if(!files.length && !clip) menu.textContent = '请先添加图片或参考视频'
+  if(clip) {
+    const button=document.createElement('button')
+    button.type='button'
+    button.title=clip.name
+    button.textContent='▶ @video_1'
+    button.onclick=()=>insertMention('@video_1')
+    menu.append(button)
+  }
   el('thumbs').querySelectorAll('img').forEach((img,i)=>{
     const button = document.createElement('button')
     button.type = 'button'
@@ -203,13 +221,13 @@ function showImages() {
     menu.append(button)
   })
 }
-field.oninput = field.onclick = showImages
+field.oninput = field.onclick = showMentions
 field.onkeydown = e=>{
   if(menu.hidden) return
   if(e.key==='Escape') menu.hidden=true
-  if(e.key==='Enter' && files.length && !e.isComposing) {
+  if(e.key==='Enter' && menu.firstElementChild && !e.isComposing) {
     e.preventDefault()
-    insertImage(1)
+    menu.firstElementChild.click()
   }
 }
 document.addEventListener('click',e=>{
@@ -259,13 +277,13 @@ el('pass').oninput=()=>{
 }
 
 const compressed=new WeakMap()
-function targetSize(w,h,low) {
-  const scale=low?480/Math.min(w,h):Math.max(720/w,Math.min(1,1280/Math.max(w,h)))
+function targetSize(w,h) {
+  const scale=Math.max(720/w,Math.min(1,1280/Math.max(w,h)))
   const even=n=>Math.max(2,Math.round(n*scale/2)*2)
   return {width:even(w),height:even(h)}
 }
-async function convertMedia(file,low,compact=false) {
-  if(!low && compressed.get(file)?.compact===compact) return compressed.get(file).file
+async function convertMedia(file,compact=false) {
+  if(compressed.get(file)?.compact===compact) return compressed.get(file).file
   const m=await import('./media.mjs')
   const input=new m.Input({formats:m.ALL_FORMATS,source:new m.BlobSource(file)})
   try {
@@ -273,29 +291,24 @@ async function convertMedia(file,low,compact=false) {
     if(!track) throw Error('无法读取视频轨道')
     const w=await track.getDisplayWidth(),h=await track.getDisplayHeight()
     const fix=w<700 || w>4553 || track.codedWidth<700 || track.codedWidth>4553
-    if(!low) {
-      const seconds=await input.computeDuration()
-      if(seconds<3 || seconds>20.1) throw Error('参考视频时长需为 3–20 秒')
-      if(!compact && !fix) return file
-    }
-    const size=targetSize(w,h,low)
+    const seconds=await input.computeDuration()
+    if(seconds<3 || seconds>20.1) throw Error('参考视频时长需为 3–20 秒')
+    if(!compact && !fix) return file
+    const size=targetSize(w,h)
     const target=new m.BufferTarget()
     const output=new m.Output({format:new m.Mp4OutputFormat(),target})
     const conversion=await m.Conversion.init({input,output,video:{
-      ...size,fit:'contain',codec:'avc',bitrate:low?1200000:1800000,
+      ...size,fit:'contain',codec:'avc',bitrate:1800000,
       allowTransformationMetadata:false,forceTranscode:true
     }})
     if(!conversion.isValid || conversion.discardedTracks.length)
       throw Error('当前浏览器无法完整转换视频和音轨，请使用新版 Chrome')
-    conversion.onProgress=p=>report((low?'导出 480p':'调整参考视频')+' · '+size.width+'×'+size.height+' · '+Math.round(p*100)+'%')
+    conversion.onProgress=p=>report('调整参考视频'+' · '+size.width+'×'+size.height+' · '+Math.round(p*100)+'%')
     await conversion.execute()
     if(!target.buffer?.byteLength) throw Error('转码结果为空')
     const out=new File([target.buffer],'video.mp4',{type:'video/mp4'})
-    if(low) return out
     const result=fix || out.size<file.size?out:file
     compressed.set(file,{compact,file:result})
     return result
   } finally { input.dispose() }
 }
-el('quality').onchange=()=>{el('save').textContent='↓ 下载 '+el('quality').value+'p'}
-el('quality').onchange()

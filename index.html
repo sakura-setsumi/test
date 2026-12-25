@@ -6,29 +6,27 @@
 select,#pass{width:100%;padding:12px;background:#202126;color:white;border:1px solid #36373e;border-radius:10px}details{margin-top:20px;border-top:1px solid #383942;padding-top:15px}summary{cursor:pointer}details input{min-width:0;width:60%;padding:10px;background:#111;color:white;border:1px solid #45454a;border-radius:8px}details .row{margin:12px 0}#people button{flex:none}#mentions{display:flex;gap:6px;overflow:auto;padding:8px;background:#27292e;border-radius:12px}#mentions[hidden]{display:none}#mentions button{flex:none;padding:5px}#thumbs small{display:block;color:#c3fa75;font-size:12px}em{padding:2px 8px}</style>
 <header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">正在连接…</span></header>
 <main><form id="editor">
-<h2>Kling 4.0 Flash</h2>
+<h2>Kling 4.0 Flash · 720p</h2>
 <div class="row">图片素材<small id="count">0 / 10</small></div>
 <input hidden id="images" type="file" multiple accept="image/jpeg,image/png">
 <button type="button" class="upload" id="pick"><b>＋</b>点击或拖入多张图片<br><small>JPG、PNG · 短边至少 300px · 可不上传</small></button>
 <div id="thumbs"></div>
 <label>参考素材 <small>可选 · 再次点击可移除</small></label>
-<div class="row"><button type="button" id="clip">＋ 参考视频</button><label><input type="checkbox" id="sound"> 保留视频原声</label></div>
+<div class="row"><button type="button" id="clip">＋ 参考视频</button><button type="button" id="mentionVideo" hidden>引用 @video_1</button><label><input type="checkbox" id="sound"> 保留视频原声</label></div>
 <input hidden type="file" id="ref" accept=".mp4,.mov"><small>MP4 / MOV · 3–20 秒 · 素材合计 ≤ 25 MB · 不支持独立音乐</small>
-<label><input type="checkbox" id="compact" checked> 大于 3 MB 的视频先本地压缩 <small>宽度不合规时自动调整 · 可能降低清晰度</small></label><label for="prompt">画面提示词 · 输入 @ 或点击图片引用</label>
+<label><input type="checkbox" id="compact" checked> 大于 3 MB 的视频先本地压缩 <small>宽度不合规时自动调整 · 可能降低清晰度</small></label><label for="prompt">画面提示词 · 输入 @ 引用图片或参考视频</label>
 <textarea id="prompt" required maxlength="2000" rows="4" placeholder="例如，镜头缓慢推向海边小屋，夕阳穿过薄雾，窗帘随风轻轻摆动。"></textarea><div id="mentions" hidden></div>
 <label>视频时长</label><select id="times"></select>
-<label for="quality">导出分辨率</label><select id="quality"><option value="720">720p · 原片</option><option value="480">480p · 本地转码</option></select>
-<small>两档均按 720p 生成和计费，下载时按所选分辨率导出。</small>
 <label for="pass">访问码</label><input type="password" autocomplete="current-password" id="pass" required placeholder="请输入工作台访问码">
 <p>点击生成将向 ToAPIs 上传所选素材和提示词，按实际调用计费。</p>
 <button id="go">✦　生成视频</button>
 </form>
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
-<div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载视频</a></div>
+<div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载 720p</a></div>
 <details><summary>管理员 · 访问码管理</summary>
 <p>在创作区输入管理员密码，再加载名单。新码只显示一次，请私发给本人。</p>
 <button id="load">加载名单</button>
 <div class="row"><input id="person" maxlength="40" placeholder="使用人备注"><button id="issue">生成访问码</button></div>
 <div id="issued" hidden><input readonly id="token"><button id="copy">复制网址和访问码</button></div>
-<p id="notice" role="status"></p><div id="people"></div></details></section></main><script src="app.js?v=k8"></script></html>
+<p id="notice" role="status"></p><div id="people"></div></details></section></main><script src="app.js?v=k9"></script></html>
 

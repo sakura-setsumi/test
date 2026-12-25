@@ -20,4 +20,4 @@ GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /
 
 ## 导出分辨率
 
-生成与计费固定为 720p。下载时可选 720p 原片或 480p（短边 480 像素），本地转换需要浏览器支持 WebCodecs 和 H.264 编码。参考视频宽度不在 700–4553 像素时会尝试自动调整。运行 node sizes.test.mjs 检查尺寸计算。media.mjs 来自 mediabunny 1.66.8 的 dist/bundles/mediabunny.min.mjs，许可证见 MEDIA-LICENSE.txt。
+生成与计费固定为 720p。下载直接保存 720p 原片。输入 @ 可选择图片或参考视频。参考视频宽度不在 700–4553 像素时会尝试自动调整。运行 node sizes.test.mjs 检查尺寸计算。media.mjs 来自 mediabunny 1.66.8 的 dist/bundles/mediabunny.min.mjs，许可证见 MEDIA-LICENSE.txt。
