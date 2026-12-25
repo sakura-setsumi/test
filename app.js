@@ -16,10 +16,25 @@ checkService()
 const el = id => document.getElementById(id)
 const report = text => el('status').textContent = text
 const files = []
-for(let i=3;i<=20;i++) el('times').add(new Option(i+' 秒',i,false,i===5))
+const isMuse=()=>el('model').value==='muse-video-2'
+const maxImages=()=>isMuse()?20:10
+function changeModel(){
+  const muse=isMuse()
+  const times=el('times')
+  const from=muse?4:3, to=muse?30:20
+  const duration=Math.max(from,Math.min(to,Number(times.value)||5))
+  times.replaceChildren()
+  for(let i=from;i<=to;i++) times.add(new Option(i+' 秒',i,false,i===duration))
+  el('soundOption').hidden=muse
+  el('videoHint').textContent='MP4 / MOV · '+(muse?'最长 30 秒':'3–20 秒')+' · 素材合计 ≤ 25 MB'
+  el('modelNote').textContent=muse?'4–30 秒 · 参考视频的输入时长也会计费。@ 引用会自动转换为 Muse 格式。':'3–20 秒 · 支持保留参考视频原声'
+  updateCount()
+}
+el('model').onchange=changeModel
+changeModel()
 function addImages(list) {
   for (const file of list) {
-    if (files.length >= 10) return report('最多添加 10 张图片')
+    if (files.length >= maxImages()) return report('最多添加 '+maxImages()+' 张图片')
     if (!/^image\/(jpeg|png)$/.test(file.type)) {
       report('已跳过不支持的图片格式')
       continue
@@ -50,7 +65,7 @@ function addImages(list) {
 }
 function updateCount(){
   el('thumbs').querySelectorAll('small').forEach((label,i)=>label.textContent='@image_'+(i+1))
- el('count').textContent = files.length + ' / 10' }
+ el('count').textContent = files.length + ' / '+maxImages() }
 el('pick').onclick = () => el('images').click()
 el('images').onchange = e => { addImages(e.target.files); e.target.value = '' }
 el('pick').ondragover = e => e.preventDefault()
@@ -116,19 +131,22 @@ el('editor').onsubmit = async event => {
   if([...prompt.matchAll(/@video_(\d+)/g)].some(m=>!video || m[1]!=='1')) return report('请先添加参考视频并使用 @video_1')
   if(files.reduce((n,f)=>n+f.size,video?.size||0)>25000000) return report('素材合计不能超过 25 MB')
   const compact=video && video.size>3000000 && el('compact').checked
+  const muse=isMuse()
+  if(files.length>maxImages()) return report('当前模型最多支持 '+maxImages()+' 张图片，请移除多余图片')
   const duration = el('times').value
   const headers = {'X-Studio':el('pass').value.trim()}
-  if(!confirm('确认向 ToAPIs 提交 '+duration+' 秒的付费生成任务？')) return
+  if(!confirm('确认使用 '+el('model').selectedOptions[0].text+' 提交 '+duration+' 秒的付费生成任务？')) return
   const form = new FormData()
   const selected=[...files]
-  form.append('sound',el('sound').checked)
+  form.append('model',el('model').value)
+  if(!muse) form.append('sound',el('sound').checked)
   form.append('prompt',prompt)
   form.append('duration',duration)
   el('go').disabled = true
   let phase='上传素材'
   let job
   try {
-    const clip=video?await convertMedia(video,compact):null
+    const clip=video?await convertMedia(video,compact,muse):null
     if(clip && clip.size>25000000) throw Error("调整尺寸后超过 25 MB")
     for(const [i,file] of selected.entries()) {
       form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length,headers))
@@ -282,17 +300,18 @@ function targetSize(w,h) {
   const even=n=>Math.max(2,Math.round(n*scale/2)*2)
   return {width:even(w),height:even(h)}
 }
-async function convertMedia(file,compact=false) {
-  if(compressed.get(file)?.compact===compact) return compressed.get(file).file
+async function convertMedia(file,compact=false,muse=false) {
+  if(compressed.get(file)?.compact===compact && compressed.get(file).muse===muse) return compressed.get(file).file
   const m=await import('./media.mjs')
   const input=new m.Input({formats:m.ALL_FORMATS,source:new m.BlobSource(file)})
   try {
     const track=await input.getPrimaryVideoTrack()
     if(!track) throw Error('无法读取视频轨道')
     const w=await track.getDisplayWidth(),h=await track.getDisplayHeight()
-    const fix=w<700 || w>4553 || track.codedWidth<700 || track.codedWidth>4553
+    const fix=!muse && (w<700 || w>4553 || track.codedWidth<700 || track.codedWidth>4553)
     const seconds=await input.computeDuration()
-    if(seconds<3 || seconds>20.1) throw Error('参考视频时长需为 3–20 秒')
+    if(muse && seconds>30) throw Error('Muse 参考视频最长 30 秒')
+    if(!muse && (seconds<3 || seconds>20.1)) throw Error('参考视频时长需为 3–20 秒')
     if(!compact && !fix) return file
     const size=targetSize(w,h)
     const target=new m.BufferTarget()
@@ -308,7 +327,7 @@ async function convertMedia(file,compact=false) {
     if(!target.buffer?.byteLength) throw Error('转码结果为空')
     const out=new File([target.buffer],'video.mp4',{type:'video/mp4'})
     const result=fix || out.size<file.size?out:file
-    compressed.set(file,{compact,file:result})
+    compressed.set(file,{compact,muse,file:result})
     return result
   } finally { input.dispose() }
 }

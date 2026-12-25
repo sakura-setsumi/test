@@ -1,10 +1,12 @@
 # 帧间 FrameLab
 
-https://test.fengsy.cyou 通过 GitHub Pages 托管。后端 https://test-api.fengsy.cyou 使用 Cloudflare Workers 和 ToAPIs Kling 4.0 Flash。
+https://test.fengsy.cyou 通过 GitHub Pages 托管。后端 https://test-api.fengsy.cyou 使用 Cloudflare Workers 和 ToAPIs Kling 4.0 Flash / Muse Video 2。
 
 ## 使用
 
-支持纯文本、最多十张 JPG/PNG 和一段 MP4/MOV 参考视频。素材合计最多 25 MB。通过 @image_1、@video_1 引用素材。输出 720p、3–20 秒。可保留视频原声，不支持单独上传音频。提交会将素材上传至 ToAPIs 并按平台规则计费，请及时下载成片。访问密码拥有生成及查询权限，请勿公开。
+默认 Kling 支持纯文本、最多十张 JPG/PNG 和一段 MP4/MOV 参考视频。素材合计最多 25 MB。通过 @image_1、@video_1 引用素材。输出 720p、3–20 秒。可保留视频原声，不支持单独上传音频。提交会将素材上传至 ToAPIs 并按平台规则计费，请及时下载成片。访问密码拥有生成及查询权限，请勿公开。
+
+[Muse Video 2](https://docs.toapis.cn/docs/zh/api-reference/videos/muse-video-2/generation) 支持 4–30 秒、最多 20 张参考图片。工作台接受一段最长 30 秒的参考视频，输入视频时长也参与计费。提交时自动转换素材引用格式。两种模型均为 720p。
 
 ## 部署
 
@@ -21,3 +23,4 @@ GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /
 ## 导出分辨率
 
 生成与计费固定为 720p。下载直接保存 720p 原片。输入 @ 可选择图片或参考视频。参考视频宽度不在 700–4553 像素时会尝试自动调整。运行 node sizes.test.mjs 检查尺寸计算。media.mjs 来自 mediabunny 1.66.8 的 dist/bundles/mediabunny.min.mjs，许可证见 MEDIA-LICENSE.txt。
+

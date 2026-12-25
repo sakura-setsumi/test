@@ -1,5 +1,6 @@
 type Env = { ACCESS:any, TOAPIS_API_KEY:string, STUDIO_PASSWORD:string }
 const model = "kling-4.0-flash"
+const museModel = "muse-video-2"
 const endpoint = "https://api.toapis.cn/v1/"
 const videos = "videos/generations"
 const validId = /^[A-Za-z0-9_-]{1,120}$/
@@ -18,7 +19,7 @@ export default {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers})
     const ready = Boolean(env.TOAPIS_API_KEY && env.STUDIO_PASSWORD)
     if(path==="/api/health" && req.method==="GET")
-      return json(200,{service:"framelab",modelReady:ready,model})
+      return json(200,{service:"framelab",modelReady:ready,model,models:[model,museModel]})
     if(!ready) return error(503,"服务尚未配置")
     const code=req.headers.get("X-Studio")||""
     const admin=code===env.STUDIO_PASSWORD
@@ -88,33 +89,42 @@ export default {
         const form = await req.formData().catch(()=>null)
         if(!form) return error(400,"无法解析上传表单")
         const prompt = String(form.get("prompt")||"").trim()
+        const selected=form.get("model") ?? model
+        if(selected!==model && selected!==museModel) return error(400,"暂不支持该模型")
+        const muse=selected===museModel
+        const limit=muse?20:10
         const duration = Number(form.get("duration"))
         const images = form.getAll("images")
         const video = form.get("referenceVideo")
-        if(!prompt || prompt.length>2000 || !Number.isInteger(duration) || duration<3 || duration>20)
+        if(!prompt || prompt.length>2000 || !Number.isInteger(duration) || duration<(muse?4:3) || duration>(muse?30:20))
           return error(400,"请检查提示词和时长")
-        if(images.length>10 || images.some(f=>!(f instanceof File && f.size && /^image\/(png|jpeg)$/.test(f.type) && /\.(png|jpe?g)$/i.test(f.name))))
-          return error(400,"最多 10 张 JPG 或 PNG")
+        if(images.length>limit || images.some(f=>!(f instanceof File && f.size && /^image\/(png|jpeg)$/.test(f.type) && /\.(png|jpe?g)$/i.test(f.name))))
+          return error(400,"最多 "+limit+" 张 JPG 或 PNG")
         if(form.has("music") || form.getAll("referenceVideo").length>1 || (video!==null && !(video instanceof File && video.size && /\.(mp4|mov)$/i.test(video.name))))
           return error(400,"仅支持一段 MP4 或 MOV 参考视频")
-        const input:any = {model,prompt,duration,resolution:"720p"}
+        const normalized=muse ? prompt.replace(/@image_(\d+)/g,"@Image$1").replace(/@video_(\d+)/g,"@Video$1") : prompt
+        const input:any = {model:selected,prompt:normalized,duration,resolution:"720p"}
         if(images.length) {
           input.image_urls = []
           for(const image of images) input.image_urls.push(await upload(image as File,"images"))
         }
         if(video instanceof File) {
           input.video_urls = [await upload(video,"videos")]
-          input.metadata = {keep_original_sound:form.get("sound")==="true"}
+          if(!muse) input.metadata = {keep_original_sound:form.get("sound")==="true"}
         }
         const refs=form.getAll("imageUrl")
         const clip=form.get("videoUrl")
         const allowed=(v:unknown)=>typeof v==="string" && /^https:\/\/([a-z0-9-]+\.)*toapis\.(com|cn)\//i.test(v)
-        if(refs.length>10 || !refs.every(allowed) || (clip && !allowed(clip))) return error(400,"素材地址校验失败")
+        if(refs.length+images.length>limit || !refs.every(allowed) || (clip && !allowed(clip))) return error(400,"素材地址校验失败")
         if(refs.length) input.image_urls=refs
         if(clip) {
           input.video_urls=[clip]
-          input.metadata={keep_original_sound:form.get("sound")==="true"}
+          if(!muse) input.metadata={keep_original_sound:form.get("sound")==="true"}
         }
+        if(muse && [...normalized.matchAll(/@(Image|Video)(\d+)/g)].some(([,type,n])=>{
+          const count=(type==="Image"?input.image_urls:input.video_urls)?.length || 0
+          return Number(n)<1 || Number(n)>count
+        })) return error(400,"提示词中的素材编号不存在")
         const job = await upstream(videos,JSON.stringify(input))
         const id = job.id || job.task_id
         if(!id || !validId.test(id)) return error(502,"未收到任务编号，请检查 ToAPIs 记录后再试")
