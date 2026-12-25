@@ -66,9 +66,35 @@ for (const [id, input] of [['clip','ref']]) {
 }
 async function request(url, options) {
   const response = await fetch(url,options)
-  const data = await response.json()
+  const data = await response.json().catch(()=>{throw Error('服务返回异常 HTTP '+response.status)})
   if (!response.ok) throw Error(data.message || '请求失败')
   return data
+}
+const uploaded = new WeakMap()
+function sendFile(file,kind,label,headers) {
+  const cached = uploaded.get(file)
+  if(cached && cached.until>Date.now() && cached.owner===headers['X-Studio']) return Promise.resolve(cached.url)
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest()
+    xhr.open('POST',base+'/uploads/'+kind)
+    xhr.setRequestHeader('X-Studio',headers['X-Studio'])
+    xhr.timeout=240000
+    xhr.responseType='json'
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable) report(label+' · 上传 '+Math.floor(e.loaded/e.total*100)+'%')
+    }
+    xhr.upload.onload=()=>report(label+' · 等待 ToAPIs 确认')
+    xhr.onload=()=>{
+      const url=xhr.response?.url
+      if(xhr.status!==200 || !url) return reject(Error(xhr.response?.message || label+'上传失败 HTTP '+xhr.status))
+      uploaded.set(file,{url,owner:headers['X-Studio'],until:Date.now()+600000})
+      resolve(url)
+    }
+    xhr.onerror=xhr.ontimeout=()=>reject(Error(label+'网络中断或超时'))
+    const data=new FormData()
+    data.append('file',file,'asset.'+file.name.split('.').pop())
+    xhr.send(data)
+  })
 }
 el('editor').onsubmit = async event => {
   event.preventDefault()
@@ -84,20 +110,36 @@ el('editor').onsubmit = async event => {
   const headers = {'X-Studio':el('pass').value.trim()}
   if(!confirm('确认向 ToAPIs 提交 '+duration+' 秒的付费生成任务？')) return
   const form = new FormData()
-  files.forEach(file => form.append('images',file))
-  if(video) {
-    form.append('referenceVideo',video)
-    form.append('sound',el('sound').checked)
-  }
+  const selected=[...files]
+  form.append('sound',el('sound').checked)
   form.append('prompt',prompt)
   form.append('duration',duration)
   el('go').disabled = true
-  report('正在提交…')
+  let phase='上传素材'
+  let job
   try {
-    const job = await request(api,{method:'POST',body:form,headers})
+    for(const [i,file] of selected.entries()) {
+      form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length,headers))
+    }
+    if(video) form.append('videoUrl',await sendFile(video,'videos','参考视频',headers))
+    phase='创建任务'
+    report('素材已就绪，正在创建任务…')
+    job = await request(api,{method:'POST',body:form,headers})
+    phase='查询任务'
+    report('已提交任务 '+job.id)
+    let failures=0
     const url = api + '/' + encodeURIComponent(job.id)
     for (let i=0;i<300;i++) {
-      const state = await request(url,{headers})
+      let state
+      try {
+        state = await request(url,{headers})
+        failures=0
+      } catch(e) {
+        if(++failures>3) throw e
+        report('任务 '+job.id+' 查询中断，正在重新查询…')
+        await new Promise(resolve=>setTimeout(resolve,4000))
+        continue
+      }
       if (state.status === 'failed') throw Error(state.message || '生成失败')
       if (state.status === 'completed') {
         el('empty').hidden = true
@@ -124,8 +166,11 @@ el('editor').onsubmit = async event => {
       report((state.status === 'queued' ? '排队中…' : '正在生成…')+' 任务 '+job.id)
       await new Promise(resolve => setTimeout(resolve,3000))
     }
-    report('等待超时，请检查任务状态')
-  } catch(error) { report(error.message) }
+    report('等待超时，任务 '+job.id)
+  } catch(error) {
+    const tip=job?' · 任务 '+job.id:phase==='上传素材'?' · 尚未创建任务，可重试':' · 请先核对 ToAPIs 任务日志'
+    report(phase+'：'+error.message+tip)
+  }
   finally { el('go').disabled = false }
 }
 

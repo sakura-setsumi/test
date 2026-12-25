@@ -45,17 +45,26 @@ export default {
     }
     const owner=admin?"admin":/^[0-9a-f]{32}$/.test(code)?await digest(code):""
     if(!admin && (!owner || !await storage("get","code:"+owner))) return error(403,"访问码无效或已停用")
-    const create = path==="/api/videos"
+    const asset = /^\/api\/uploads\/(images|videos)$/.exec(path)
+    const create = !!asset || path==="/api/videos"
     const task = /^\/api\/videos\/([A-Za-z0-9_-]{1,120})(\/download)?$/.exec(path)
     if(!create && !task) return error(404,"路径不存在")
     if(req.method!==(create?"POST":"GET")) return error(405,"请求方法错误")
 
-    async function upstream(route:string,body?:FormData|string) {
+    let stage="读取表单"
+    async function upstream(route:string,body?:FormData|string|ReadableStream) {
+      stage=route==="uploads/images"?"图片上传":route==="uploads/videos"?"视频上传":body?"创建任务":"查询任务"
       const h = new Headers({Authorization:"Bearer "+env.TOAPIS_API_KEY})
       if(typeof body==="string") h.set("Content-Type","application/json")
-      const res = await fetch(endpoint+route,{method:body?"POST":"GET",body,headers:h,redirect:"error"})
-      if(!res.ok) throw error(res.status,"ToAPIs 请求失败（"+res.status+"），请检查素材、额度及模型权限")
-      return await res.json() as any
+      if(body instanceof ReadableStream) h.set("Content-Type",req.headers.get("Content-Type")!)
+      const res = await fetch(endpoint+route,{method:body?"POST":"GET",body,headers:h,redirect:"manual"})
+      const data:any = await res.json().catch(()=>null)
+      const hint=String(data?.error?.code||"").match(/^[a-zA-Z0-9_-]{1,40}$/)?.[0]||""
+      if(!res.ok || !data) {
+        const reason=String(data?.error?.message || data?.message || "").replace(/https?:\/\/\S+|sk-[\w-]+/g,"[隐藏]").slice(0,150)
+        throw error(502,stage+"失败，ToAPIs HTTP "+res.status+" "+hint+" "+reason+(!data?" 响应不是 JSON":""))
+      }
+      return data
     }
     async function upload(file:File,kind:string) {
       const form = new FormData()
@@ -70,6 +79,12 @@ export default {
         const size = Number(req.headers.get("Content-Length"))
         if(!size || size>26000000) return error(413,"素材总大小请控制在 25 MB 内")
         if(!req.headers.get("Content-Type")?.startsWith("multipart/form-data")) return error(400,"需要表单")
+        if(asset && req.body) {
+          const result = await upstream("uploads/"+asset[1],req.body)
+          const url=result.data?.url
+          if(typeof url!=="string" || !url.startsWith("https://")) return error(502,stage+"未返回地址")
+          return json(200,{url})
+        }
         const form = await req.formData().catch(()=>null)
         if(!form) return error(400,"无法解析上传表单")
         const prompt = String(form.get("prompt")||"").trim()
@@ -91,9 +106,19 @@ export default {
           input.video_urls = [await upload(video,"videos")]
           input.metadata = {keep_original_sound:form.get("sound")==="true"}
         }
+        const refs=form.getAll("imageUrl")
+        const clip=form.get("videoUrl")
+        const allowed=(v:unknown)=>typeof v==="string" && /^https:\/\/([a-z0-9-]+\.)*toapis\.(com|cn)\//i.test(v)
+        if(refs.length>10 || !refs.every(allowed) || (clip && !allowed(clip))) return error(400,"素材地址校验失败")
+        if(refs.length) input.image_urls=refs
+        if(clip) {
+          input.video_urls=[clip]
+          input.metadata={keep_original_sound:form.get("sound")==="true"}
+        }
         const job = await upstream(videos,JSON.stringify(input))
         const id = job.id || job.task_id
         if(!id || !validId.test(id)) return error(502,"未收到任务编号，请检查 ToAPIs 记录后再试")
+        stage="记录任务归属"
         if(!admin) await storage("put","job:"+id,owner)
         return json(202,{id})
       }
@@ -110,7 +135,7 @@ export default {
       headers.set("Content-Disposition","attachment; filename=FrameLab.mp4")
       return new Response(media.body,{headers})
     } catch(e) {
-      return e instanceof Response ? e : error(502,"服务响应异常，请先查看 ToAPIs 任务记录，避免重复计费")
+      return e instanceof Response ? e : error(502,stage+"连接异常"+(stage==="创建任务"?"，请先核对任务日志，避免重复计费":"，请稍后重试"))
     }
   }
 }
