@@ -78,7 +78,7 @@ function sendFile(file,kind,label,headers) {
     const xhr=new XMLHttpRequest()
     xhr.open('POST',base+'/uploads/'+kind)
     xhr.setRequestHeader('X-Studio',headers['X-Studio'])
-    xhr.timeout=240000
+    xhr.timeout=600000
     xhr.responseType='json'
     xhr.upload.onprogress=e=>{
       if(e.lengthComputable) report(label+' · 上传 '+Math.floor(e.loaded/e.total*100)+'%')
@@ -106,6 +106,7 @@ el('editor').onsubmit = async event => {
   if(!ready) return report('服务暂不可用，未提交素材')
   const video = el('ref').files[0]
   if(files.reduce((n,f)=>n+f.size,video?.size||0)>25000000) return report('素材合计不能超过 25 MB')
+  const compact=video && video.size>3000000 && el('compact').checked && !el('sound').checked
   const duration = el('times').value
   const headers = {'X-Studio':el('pass').value.trim()}
   if(!confirm('确认向 ToAPIs 提交 '+duration+' 秒的付费生成任务？')) return
@@ -118,10 +119,11 @@ el('editor').onsubmit = async event => {
   let phase='上传素材'
   let job
   try {
+    const clip=compact?await compressVideo(video):video
     for(const [i,file] of selected.entries()) {
       form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length,headers))
     }
-    if(video) form.append('videoUrl',await sendFile(video,'videos','参考视频',headers))
+    if(clip) form.append('videoUrl',await sendFile(clip,'videos','参考视频',headers))
     phase='创建任务'
     report('素材已就绪，正在创建任务…')
     job = await request(api,{method:'POST',body:form,headers})
@@ -251,4 +253,63 @@ el('pass').oninput=()=>{
   el('token').value=''
   el('people').replaceChildren()
   el('notice').textContent=''
+}
+
+const compressed=new WeakMap()
+async function compressVideo(file) {
+  if(compressed.has(file)) return compressed.get(file)
+  const mime='video/mp4;codecs=avc1.42E01F'
+  if(!window.MediaRecorder?.isTypeSupported(mime) || !HTMLCanvasElement.prototype.captureStream)
+    throw Error('此浏览器无法编码 MP4，请关闭本地压缩或使用新版 Chrome')
+  const player=document.createElement('video')
+  player.muted=true
+  player.playsInline=true
+  const url=URL.createObjectURL(file)
+  let stream,recorder,frame,timer
+  try {
+    report('正在本地压缩，请保持页面在前台…')
+    await new Promise((resolve,reject)=>{
+      player.onloadeddata=resolve
+      player.onerror=()=>reject(Error('浏览器无法读取视频，请关闭本地压缩或转为 H.264'))
+      player.src=url
+    })
+    if(player.duration<3 || player.duration>20.1) throw Error('参考视频时长需为 3–20 秒')
+    const canvas=document.createElement('canvas')
+    const scale=Math.min(1,1280/Math.max(player.videoWidth,player.videoHeight))
+    canvas.width=2*Math.round(player.videoWidth*scale/2)
+    canvas.height=2*Math.round(player.videoHeight*scale/2)
+    const ctx=canvas.getContext('2d')
+    stream=canvas.captureStream(24)
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:1600000})
+    const chunks=[]
+    await new Promise((resolve,reject)=>{
+      const fail=()=>reject(Error('压缩失败，请保持页面在前台或关闭压缩'))
+      timer=setTimeout(fail,45000)
+      recorder.ondataavailable=e=>{if(e.data.size) chunks.push(e.data)}
+      recorder.onerror=player.onerror=fail
+      recorder.onstop=resolve
+      player.onended=()=>{if(recorder.state==='recording') recorder.stop()}
+      function draw(){
+        if(document.hidden) return fail()
+        ctx.drawImage(player,0,0,canvas.width,canvas.height)
+        report('本地压缩 '+Math.round(player.currentTime/player.duration*100)+'%')
+        if(!player.ended) frame=requestAnimationFrame(draw)
+      }
+      recorder.start()
+      draw()
+      player.play().catch(fail)
+    })
+    const out=new File(chunks,'reference.mp4',{type:'video/mp4'})
+    if(!out.size) throw Error('压缩结果为空，请关闭压缩后重试')
+    const result=out.size<file.size?out:file
+    compressed.set(file,result)
+    return result
+  } finally {
+    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    if(recorder?.state==='recording') recorder.stop()
+    stream?.getTracks().forEach(track=>track.stop())
+    player.pause()
+    URL.revokeObjectURL(url)
+  }
 }

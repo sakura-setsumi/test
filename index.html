@@ -14,7 +14,7 @@ select,#pass{width:100%;padding:12px;background:#202126;color:white;border:1px s
 <label>参考素材 <small>可选 · 再次点击可移除</small></label>
 <div class="row"><button type="button" id="clip">＋ 参考视频</button><label><input type="checkbox" id="sound"> 保留视频原声</label></div>
 <input hidden type="file" id="ref" accept=".mp4,.mov"><small>MP4 / MOV · 3–20 秒 · 素材合计 ≤ 25 MB · 不支持独立音乐</small>
-<label for="prompt">画面提示词 · 输入 @ 或点击图片引用</label>
+<label><input type="checkbox" id="compact" checked> 大于 3 MB 的视频先本地压缩 <small>约 720p · 可能降低清晰度，保留原声时跳过</small></label><label for="prompt">画面提示词 · 输入 @ 或点击图片引用</label>
 <textarea id="prompt" required maxlength="2000" rows="4" placeholder="例如，镜头缓慢推向海边小屋，夕阳穿过薄雾，窗帘随风轻轻摆动。"></textarea><div id="mentions" hidden></div>
 <label>视频时长</label><select id="times"></select>
 <label for="pass">访问码</label><input type="password" autocomplete="current-password" id="pass" required placeholder="请输入工作台访问码">
@@ -28,5 +28,5 @@ select,#pass{width:100%;padding:12px;background:#202126;color:white;border:1px s
 <button id="load">加载名单</button>
 <div class="row"><input id="person" maxlength="40" placeholder="使用人备注"><button id="issue">生成访问码</button></div>
 <div id="issued" hidden><input readonly id="token"><button id="copy">复制网址和访问码</button></div>
-<p id="notice" role="status"></p><div id="people"></div></details></section></main><script src="app.js?v=k6"></script></html>
+<p id="notice" role="status"></p><div id="people"></div></details></section></main><script src="app.js?v=k7"></script></html>
 
