@@ -247,6 +247,8 @@ export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:
         const muse=selected===museModel
         const limit=muse?20:10
         const duration = Number(form.get("duration"))
+        const ratio=form.get("aspect_ratio")
+        if(ratio!==null && ratio!=="9:16" && ratio!=="16:9") return error(400,"画面比例仅支持 9:16 或 16:9")
         const images = form.getAll("images")
         const video = form.get("referenceVideo")
         if(!prompt || prompt.length>2000 || !Number.isInteger(duration) || duration<(muse?4:3) || duration>(muse?30:20))
@@ -257,6 +259,7 @@ export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:
           return error(400,"仅支持一段 MP4 或 MOV 参考视频")
         const normalized=muse ? prompt.replace(/@image_(\d+)/g,"@Image$1").replace(/@video_(\d+)/g,"@Video$1") : prompt
         const input:any = {model:selected,prompt:normalized,duration,resolution:"720p"}
+        if(ratio) input.aspect_ratio=ratio
         if(images.length) {
           input.image_urls = []
           for(const image of images) input.image_urls.push(await upload(image as File,"images"))

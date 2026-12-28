@@ -55,6 +55,8 @@ body:has(.preview[open]){overflow:hidden}
 .material button{width:100%;padding:7px 0;font-size:13px;margin-top:6px;border-radius:8px}
 .material .remove{position:absolute;top:44px;right:4px;background:#000c;width:24px;padding:0}
 #prompt{width:100%;resize:vertical}
+.screen.landscape{aspect-ratio:16/9;width:100%}
+.video-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 </style>
 <header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">正在连接…</span></header>
 <dialog id="preview" class="preview" aria-label="图片预览"><img alt="" draggable="false"><p></p><button type="button" aria-label="关闭预览">×</button></dialog>
@@ -96,10 +98,13 @@ body:has(.preview[open]){overflow:hidden}
 <label for="prompt">画面提示词 · 输入 @ 引用图片</label>
 <textarea id="prompt" required disabled maxlength="2000" rows="6" placeholder="描述角色、假发与场景，输入 @ 选择对应图片"></textarea><div id="mentions" hidden></div>
 </div>
-<label>视频时长</label><select id="times"></select>
+<div class="video-options">
+<div><label for="ratio">画面比例</label><select id="ratio"><option value="9:16">9:16 竖屏</option><option value="16:9">16:9 横屏</option></select></div>
+<div><label for="times">视频时长</label><select id="times"></select></div>
+</div>
 <p>点击生成将向 ToAPIs 上传所选素材和提示词，按实际调用计费。</p>
 <button id="go">✦　生成视频</button>
 </form>
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载 720p</a></div>
-</section></div></div></main><script src="app.js?v=k25"></script></html>
+</section></div></div></main><script src="app.js?v=k26"></script></html>

@@ -139,6 +139,11 @@ function changeModel(){
 }
 el('model').onchange=changeModel
 changeModel()
+function previewRatio(ratio){
+  document.querySelector('.screen').classList.toggle('landscape',ratio==='16:9')
+}
+el('ratio').onchange=()=>previewRatio(el('ratio').value)
+previewRatio(el('ratio').value)
 
 function setImage(slot,file){
   if(file && !/^image\/(jpeg|png)$/.test(file.type)) return report('请使用 JPG 或 PNG 图片')
@@ -237,11 +242,13 @@ el('editor').onsubmit = async event => {
   if(!ready) await checkService()
   if(!ready) return report('服务暂不可用，未提交素材')
   const duration = el('times').value
-  if(!confirm('确认使用 '+el('model').selectedOptions[0].text+' 提交 '+duration+' 秒的付费生成任务？')) return
+  const ratio=el('ratio').value
+  if(!confirm('确认使用 '+el('model').selectedOptions[0].text+' 提交 '+ratio+'、'+duration+' 秒的付费生成任务？')) return
   const form = new FormData()
   form.append('model',el('model').value)
   form.append('prompt',prompt)
   form.append('duration',duration)
+  form.append('aspect_ratio',ratio)
   el('go').disabled = true
   let phase='上传素材'
   let job
@@ -270,6 +277,7 @@ el('editor').onsubmit = async event => {
       if (state.status === 'failed') throw Error(state.message || '生成失败')
       if (state.status === 'completed') {
         el('empty').hidden = true
+        previewRatio(ratio)
         el('output').src = state.url
         el('output').hidden = false
         el('save').href = state.url
