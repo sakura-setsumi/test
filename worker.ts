@@ -95,9 +95,11 @@ export default {
         !await storage("enable","user:"+input.name,input.enabled)) return error(400,"账号无效")
       return json(200,{ok:true})
     }
+    if(path==="/api/tasks" && req.method==="GET")
+      return json(200,{tasks:await storage("tasks",name,admin)})
     if(!enabled) return error(403,"请联系管理员开通生成权限")
-    return studio(req,env,headers,admin?undefined:async(id,save)=>save?
-      storage("save","owner:"+id,name):(await storage("get","owner:"+id))===name)
+    return studio(req,env,headers,async(id,save)=>save?
+      storage("save","owner:"+id,name):admin || (await storage("get","owner:"+id))===name)
   }
 }
 
@@ -258,6 +260,9 @@ export class Access {
     const query=(sql:string,...args:any[])=>this.db.prepare(sql).bind(...args)
     const changed=async(sql:string,...args:any[])=>Response.json((await query(sql,...args).run()).meta.changes>0)
     switch(op){
+      case "tasks": return Response.json((await (value?
+        this.db.prepare("SELECT id,owner FROM tasks ORDER BY rowid DESC LIMIT 100"):
+        query("SELECT id,owner FROM tasks WHERE owner=? ORDER BY rowid DESC LIMIT 100",key)).all()).results)
       case "list": return Response.json((await this.db.prepare("SELECT name,role,enabled FROM users ORDER BY role,name").all()).results
         .map((u:any)=>({...u,enabled:u.role==="admin" || !!u.enabled})))
       case "get": return Response.json(key.startsWith("user:")?

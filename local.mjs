@@ -140,6 +140,11 @@ createServer(async(req,res)=>{
         return send(400,{message:'账号无效'})
       return send(200,{})
     }
+    if(path==='/api/tasks' && req.method==='GET'){
+      const tasks=admin?db.prepare('SELECT id,name AS owner FROM owners ORDER BY rowid DESC LIMIT 100').all():
+        db.prepare('SELECT id,name AS owner FROM owners WHERE name=? ORDER BY rowid DESC LIMIT 100').all(name)
+      return send(200,{tasks})
+    }
     if(files.has(path)){
       res.setHeader('Content-Type',path==='/'?'text/html; charset=utf-8':'text/javascript')
       const source=readFileSync(files.get(path),'utf8')
@@ -154,9 +159,9 @@ createServer(async(req,res)=>{
     for(const key of ['content-type','content-length']) if(req.headers[key]) headers.set(key,req.headers[key])
     const response=await studio(new Request(origin+path,{
       method:req.method,headers,body:req.method==='POST'?Readable.toWeb(req):undefined,duplex:'half'
-    }),env,new Headers(),admin?undefined:async(id,save)=>save?
+    }),env,new Headers(),async(id,save)=>save?
       db.prepare('INSERT OR REPLACE INTO owners VALUES(?,?)').run(id,name):
-      db.prepare('SELECT name FROM owners WHERE id=?').get(id)?.name===name)
+      admin || db.prepare('SELECT name FROM owners WHERE id=?').get(id)?.name===name)
     res.writeHead(response.status,Object.fromEntries([...response.headers].filter(([k])=>!k.startsWith('access-control-'))))
     if(response.body) Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res)
     else res.end()

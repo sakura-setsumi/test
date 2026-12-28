@@ -4,14 +4,44 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f4f6;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}header,main{max-width:1200px;margin:auto;padding:24px 4%}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #292a30}strong{font-size:21px;letter-spacing:1px}i,b{color:#c3fa75}small,p,span{color:#a5a7b2}main{display:grid;grid-template-columns:1fr 1.15fr;gap:26px}section,form{min-width:0}h2{font-size:17px;margin:0 0 20px}label{display:block;margin:16px 0 8px}button,textarea,a{font:inherit;color:inherit;background:#202126;border:1px solid #36373e;border-radius:12px;padding:11px;cursor:pointer;text-decoration:none}button:hover,a:hover,textarea:focus{border-color:#bcef72}textarea{resize:vertical;width:100%;cursor:text;outline:none}button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload{border-style:dashed;width:100%;padding:24px 8px;background:#191b1e}.upload b{display:block;font-size:24px}.active,#go{background:#c3fa75;color:#14200e;font-weight:700}#go{width:100%;margin-top:22px;font-size:16px;padding:14px}button:disabled{opacity:.6}#thumbs{display:flex;gap:8px;flex-wrap:wrap}#thumbs button{flex:none;padding:0;position:relative;margin-top:9px}img{width:66px;height:66px;object-fit:cover;display:block}em{position:absolute;right:0;top:0;background:#000a;padding:0 6px}section{background:#191a1f;border:1px solid #2b2c32;border-radius:20px;padding:22px;align-self:start}.screen{position:relative;aspect-ratio:9/16;width:min(100%,38vh);width:min(100%,38svh);margin-inline:auto;background:radial-gradient(ellipse at center,#293328,transparent 65%),#0e0f12;border-radius:14px;display:grid;place-items:center;text-align:center;overflow:hidden}.screen b{font-size:44px}.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;background:#000}#status{overflow-wrap:anywhere}a[aria-disabled=true]{opacity:.4;pointer-events:none}audio{width:100%} @media(max-width:760px){main{grid-template-columns:1fr}.row{gap:6px}header{padding:16px}}
 select{width:100%;padding:12px;background:#202126;color:white;border:1px solid #36373e;border-radius:10px}#mentions{display:flex;gap:6px;overflow:auto;padding:8px;background:#27292e;border-radius:12px}#mentions[hidden]{display:none}#mentions button{flex:none;padding:5px}#thumbs small{display:block;color:#c3fa75;font-size:12px}em{padding:2px 8px}[hidden]{display:none!important}
-.accounts{margin-top:20px;overflow-wrap:anywhere}.accounts summary{cursor:pointer;color:#c3fa75;margin-bottom:10px}
+.accounts{overflow-wrap:anywhere}
 .accounts>div>div{border-top:1px solid #383942;padding:14px 0}.accounts strong{font-size:15px}.accounts b{font-size:12px;flex:none}
 .controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.controls button{flex:auto;padding:8px;font-size:13px}
 .reset{width:min(380px,92vw);border:1px solid #404047;border-radius:18px;background:#191a1f;color:white;overflow-wrap:anywhere;padding:24px}
 .reset::backdrop{background:#000a}.reset input{display:block;width:100%;padding:12px;margin-top:6px;background:#101114;border:1px solid #404047;border-radius:10px;color:white}.reset .row{margin-top:18px}
+
+header,main{max-width:1430px}
+main{grid-template-columns:184px minmax(0,1fr);gap:32px}
+nav{position:sticky;top:20px;align-self:start;display:grid;gap:8px;padding-right:16px;border-right:1px solid #292a30}
+nav a{display:flex;gap:12px;align-items:center;background:transparent;border-color:transparent;color:#b9bdc5;padding:13px 16px;font-weight:600}
+nav a:hover{background:#202126;border-color:transparent}
+nav a[aria-current]{background:#293621;color:#c3fa75;border-color:#405530}
+nav svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+main>div,.workspace{min-width:0}.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:26px}
+.library{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:16px}
+.library button{white-space:normal;text-align:left;padding:20px;display:flex;flex-direction:column;align-items:start}
+.library strong{font-size:17px}.library b{margin-top:auto}
+#history article{border-top:1px solid #383942;padding:16px 0;overflow-wrap:anywhere}
+#history button,#tasks button,.controls button{flex:none}
+#history video{display:block;max-height:50vh;max-width:100%;margin:12px auto;border-radius:12px}
+.accounts>div>div{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.controls{margin:0}.accounts .row{min-width:0}
+@media(max-width:1040px){main{grid-template-columns:145px minmax(0,1fr);gap:18px}nav a{padding:12px 8px}.workspace{grid-template-columns:1fr}}
+@media(max-width:700px){main{grid-template-columns:100%}nav{position:static;display:flex;padding:0;border:0;gap:4px;overflow:auto}nav a{flex:1;justify-content:center;white-space:nowrap;font-size:13px;padding:10px 6px}nav svg{display:none}header{flex-wrap:wrap}section{padding:16px}}
 </style>
 <header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">正在连接…</span></header>
-<main hidden><form id="editor">
+<main hidden>
+<nav aria-label="工作台">
+<a href="#scenes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>场景库</a>
+<a href="#generate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4z"/></svg>视频生成</a>
+<a href="#tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11M3 5l2 2 3-4M3 12h2M3 18h2"/></svg>任务管理</a>
+<a href="#accounts" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6"/></svg>账号管理</a>
+</nav>
+<div>
+<section id="scenes" hidden><h2>场景库</h2><div class="library"></div></section>
+<section id="tasks" hidden><div class="row"><h2>任务管理</h2><button id="refreshTasks">刷新列表</button></div><p>最近 100 条任务 · 点击查询状态，成片链接有时效，请及时保存。</p><div id="history" aria-live="polite"></div></section>
+<section id="accounts" class="accounts" hidden></section>
+<div id="generate" class="workspace"><form id="editor">
 <h2>视频生成 · 720p</h2>
 <label for="model">生成模型</label>
 <select id="model"><option value="kling-4.0-flash">Kling 4.0 Flash</option><option value="muse-video-2">Muse Video 2</option></select>
@@ -31,4 +61,4 @@ select{width:100%;padding:12px;background:#202126;color:white;border:1px solid #
 </form>
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载 720p</a></div>
-</section></main><script src="app.js?v=k13"></script></html>
+</section></div></div></main><script src="app.js?v=k14"></script></html>

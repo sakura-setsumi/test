@@ -33,7 +33,7 @@ async function enter(){
     }catch{alert('退出失败，请重试')}
   }
   document.querySelector('header').append(logout)
-  if(session.admin) addManagement(session.name)
+  setupNavigation(session)
   if(session.enabled) checkService()
   else{
     document.getElementById('connection').textContent='等待管理员开通生成权限'
@@ -42,10 +42,8 @@ async function enter(){
   }
 }
 function addManagement(current){
-  const panel=document.createElement('details')
-  panel.className='accounts'
-  panel.innerHTML='<summary>账号管理</summary><small>管理员可管理全部账号和任务。生成视频的费用由当前服务承担。</small><p role="status"></p><div></div>'
-  document.querySelector('section').append(panel)
+  const panel=el('accounts')
+  panel.innerHTML='<h2>账号管理</h2><small>管理员可管理全部账号和任务。生成视频的费用由当前服务承担。</small><p role="status"></p><div></div>'
   const list=panel.querySelector('div'),notice=panel.querySelector('p')
   const dialog=document.createElement('dialog')
   dialog.className='reset'
@@ -116,7 +114,7 @@ function addManagement(current){
       }
     }catch(e){list.textContent=e.message}
   }
-  panel.ontoggle=()=>{if(panel.open) refresh()}
+  return refresh
 }
 
 enter()
@@ -399,4 +397,88 @@ async function convertMedia(file,compact=false,muse=false) {
     compressed.set(file,{compact,muse,file:result})
     return result
   } finally { input.dispose() }
+}
+
+function setupNavigation(session){
+  const refreshAccounts=session.admin?addManagement(session.name):null
+  document.querySelector('nav a[href="#accounts"]').hidden=!session.admin
+  const links=[...document.querySelectorAll('nav a:not([hidden])')]
+  function display(){
+    const page=links.find(a=>a.hash===location.hash)?.hash.slice(1)||'generate'
+    for(const a of links){
+      const id=a.hash.slice(1)
+      el(id).hidden=id!==page
+      if(id===page) a.setAttribute('aria-current','page')
+      else a.removeAttribute('aria-current')
+    }
+    document.querySelectorAll('main video').forEach(v=>v.pause())
+    if(page==='accounts') refreshAccounts()
+    if(page==='tasks') loadTasks()
+  }
+  function navigate(hash){
+    if(location.hash!==hash) window.history.pushState(null,'',hash)
+    display()
+    window.scrollTo(0,0)
+  }
+  for(const link of links) link.onclick=e=>{
+    if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return
+    e.preventDefault()
+    navigate(link.hash)
+  }
+  window.addEventListener('popstate',display)
+  el('refreshTasks').onclick=loadTasks
+  display()
+  for(const [title,prompt] of [
+    ['海边日落','镜头贴近潮水缓缓前行，夕阳在湿沙上铺开橙色倒影，远处海鸟掠过浪尖。'],
+    ['雨夜街角','夜雨中的街角，镜头沿着霓虹灯倒影向上抬起，透明雨伞从画面前方经过，车灯化成柔和光斑。'],
+    ['山间晨雾','航拍镜头越过松林，云雾从山谷升起，第一束晨光照亮远处山脊。'],
+    ['咖啡时光','特写咖啡缓缓落入白瓷杯，蒸汽在窗边的逆光中升起，焦点转向桌上的书页。'],
+    ['产品展示','深灰背景，产品在圆形展台上缓慢旋转，一道柔光扫过边缘，镜头推近展示材质细节。'],
+    ['微缩城市','移轴摄影俯瞰微缩街区，彩色电车驶过路口，路旁小树随风摇动，镜头平稳跟随。']
+  ]){
+    const card=document.createElement('button')
+    card.innerHTML='<strong></strong><p></p><b>使用场景 →</b>'
+    card.firstChild.textContent=title
+    card.querySelector('p').textContent=prompt
+    card.onclick=()=>{
+      if(field.value.trim() && field.value!==prompt && !confirm('用这个场景替换当前提示词？')) return
+      field.value=prompt
+      field.dispatchEvent(new Event('input'))
+      navigate('#generate')
+    }
+    document.querySelector('.library').append(card)
+  }
+}
+async function loadTasks(){
+  const list=el('history')
+  list.textContent='正在读取任务…'
+  try{
+    const {tasks}=await request(base+'/tasks')
+    list.textContent=tasks.length?'':'暂无任务。生成视频后，任务会显示在这里。'
+    for(const task of tasks){
+      const row=document.createElement('article')
+      row.innerHTML='<div class="row"><div><b></b><br><small></small></div><button>查询状态</button></div><p role="status"></p>'
+      row.querySelector('b').textContent=task.owner
+      row.querySelector('small').textContent=task.id
+      const check=row.querySelector('button'),status=row.querySelector('p')
+      check.onclick=async()=>{
+        check.disabled=true
+        status.textContent='查询中…'
+        row.querySelector('video')?.remove()
+        try{
+          const state=await request(api+'/'+encodeURIComponent(task.id))
+          status.textContent=({queued:'排队中',processing:'生成中',failed:'生成失败',completed:'已完成'})[state.status]||'状态未知'
+          if(state.status==='completed'){
+            const video=document.createElement('video')
+            video.controls=true
+            video.playsInline=true
+            video.src=state.url
+            row.append(video)
+          }
+        }catch(e){status.textContent=e.message}
+        finally{check.disabled=false}
+      }
+      list.append(row)
+    }
+  }catch(e){list.textContent=e.message}
 }

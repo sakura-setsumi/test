@@ -134,9 +134,12 @@ await run('login','POST',200,data)
 cookie=(await run('login','POST',200,JSON.stringify({name:'admin',password:'local'}))).headers.get('set-cookie').split(';')[0]
 assert.deepEqual(await (await run('users','GET',200)).json(),{users:[{name:'admin',role:'admin',enabled:true},{name:'新用户',role:'user',enabled:false},{name:'旧用户',role:'user',enabled:true}]})
 await run('users','POST',200,JSON.stringify({name:'新用户',enabled:true}))
+assert.deepEqual((await (await run('tasks','GET',200,null,member)).json()).tasks,[])
+assert.ok((await (await run('tasks','GET',200)).json()).tasks.some(t=>t.owner==='admin'))
 await run('videos/abc','GET',403,null,member)
 await run('videos','POST',202,form,member)
 await run('videos/abc','GET',200,null,member)
+assert.deepEqual((await (await run('tasks','GET',200,null,member)).json()).tasks,[{id:'abc',owner:'新用户'}])
 
 await run('users','POST',400,JSON.stringify({name:'admin',enabled:false}))
 const change=(name,patch,status=200)=>run('users','POST',status,JSON.stringify({name,...patch}))
