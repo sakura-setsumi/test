@@ -53,7 +53,7 @@ export default {
         if(!await storage("register",key,{salt,hash})) return error(409,"用户名已被使用")
       }else if(hash!==account?.hash) return error(401,"用户名或密码错误")
       const token=crypto.randomUUID()
-      await storage("create","session:"+await digest(token),name)
+      if(!await storage("create","session:"+await digest(token),{name,hash})) return error(401,"请重新登录")
       cookie(token,86400)
       return json(200,{ok:true})
     }
@@ -76,7 +76,22 @@ export default {
       if(req.method==="GET") return json(200,{users:await storage("list","user:")})
       if(req.method!=="POST" || Number(req.headers.get("Content-Length")||Infinity)>1024) return error(400,"请求无效")
       const input=await req.json().catch(()=>null) as any
-      if(typeof input?.name!=="string" || typeof input.enabled!=="boolean" ||
+      if(typeof input?.name!=="string") return error(400,"账号无效")
+      if(input.role!==undefined){
+        if(!["admin","user"].includes(input.role)) return error(400,"角色无效")
+        if(!await storage("role","user:"+input.name,{role:input.role,actor:name}))
+          return error(409,"账号不存在、权限已变化或仅剩一名管理员")
+        return json(200,{ok:true})
+      }
+      if(input.password!==undefined){
+        if(typeof input.password!=="string" || input.password.length<8 || input.password.length>128)
+          return error(400,"密码长度为 8–128 个字符")
+        const salt=crypto.randomUUID()
+        const hash=await passwordHash(input.password,salt)
+        if(!await storage("reset","user:"+input.name,{salt,hash,actor:name})) return error(409,"账号或权限已变化")
+        return json(200,{ok:true})
+      }
+      if(typeof input.enabled!=="boolean" ||
         !await storage("enable","user:"+input.name,input.enabled)) return error(400,"账号无效")
       return json(200,{ok:true})
     }
@@ -243,16 +258,27 @@ export class Access {
     const query=(sql:string,...args:any[])=>this.db.prepare(sql).bind(...args)
     const changed=async(sql:string,...args:any[])=>Response.json((await query(sql,...args).run()).meta.changes>0)
     switch(op){
-      case "list": return Response.json((await this.db.prepare("SELECT name,enabled FROM users WHERE role='user' ORDER BY name").all()).results
-        .map((u:any)=>({...u,enabled:!!u.enabled})))
+      case "list": return Response.json((await this.db.prepare("SELECT name,role,enabled FROM users ORDER BY role,name").all()).results
+        .map((u:any)=>({...u,enabled:u.role==="admin" || !!u.enabled})))
       case "get": return Response.json(key.startsWith("user:")?
         await query("SELECT * FROM users WHERE name=?",id).first():
         (await query("SELECT owner FROM tasks WHERE id=?",id).first())?.owner??null)
       case "register": return changed("INSERT INTO users(name,salt,hash,enabled,role) VALUES(?,?,?,0,'user') ON CONFLICT(name) DO NOTHING",id,value.salt,value.hash)
+      case "role": return changed(
+        "UPDATE users SET role=? WHERE name=? AND EXISTS(SELECT 1 FROM users WHERE name=? AND role='admin') "+
+        "AND (?='admin' OR role='user' OR (SELECT COUNT(*) FROM users WHERE role='admin')>1)",
+        value.role,id,value.actor,value.role)
+      case "reset":{
+        const result=await this.db.batch([
+          query("UPDATE users SET salt=?,hash=? WHERE name=? AND EXISTS(SELECT 1 FROM users WHERE name=? AND role='admin')",value.salt,value.hash,id,value.actor),
+          query("DELETE FROM sessions WHERE name=? AND EXISTS(SELECT 1 FROM users WHERE name=? AND salt=?)",id,id,value.salt)
+        ])
+        return Response.json(result[0].meta.changes>0)
+      }
       case "enable": return changed("UPDATE users SET enabled=? WHERE name=? AND role='user'",Number(value),id)
       case "save": return changed("INSERT INTO tasks VALUES(?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner",id,value)
       case "valid": return Response.json((await query("SELECT name FROM sessions WHERE token_hash=? AND expires>?",id,now).first())?.name??null)
-      case "create": return changed("INSERT INTO sessions VALUES(?,?,?)",id,value,now+86400000)
+      case "create": return changed("INSERT INTO sessions SELECT ?,name,? FROM users WHERE name=? AND hash=?",id,now+86400000,value.name,value.hash)
       case "delete": return changed("DELETE FROM sessions WHERE token_hash=?",id)
       case "attempt":{
         const result=await this.db.batch([

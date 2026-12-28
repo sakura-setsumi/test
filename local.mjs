@@ -16,6 +16,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS members(name TEXT PRIMARY KEY,salt TEXT,hash
 CREATE TABLE IF NOT EXISTS owners(id TEXT PRIMARY KEY,name TEXT);`)
 if(!db.prepare('PRAGMA table_info(sessions)').all().some(c=>c.name==='member'))
   db.exec('ALTER TABLE sessions ADD COLUMN member TEXT')
+for(const table of ['account','members']){
+  if(!db.prepare('PRAGMA table_info('+table+')').all().some(c=>c.name==='role'))
+    db.exec("ALTER TABLE "+table+" ADD COLUMN role TEXT NOT NULL DEFAULT '"+(table==='account'?'admin':'user')+"'")
+}
+if(!db.prepare('PRAGMA table_info(account)').all().some(c=>c.name==='enabled'))
+  db.exec('ALTER TABLE account ADD COLUMN enabled INTEGER DEFAULT 1')
+db.exec("CREATE TEMP VIEW accounts AS SELECT name,role,enabled FROM account UNION ALL SELECT name,role,enabled FROM members")
 const account=()=>db.prepare('SELECT * FROM account').get()
 const env={TOAPIS_API_KEY:process.env.TOAPIS_API_KEY}
 const port=Number(process.env.PORT || 8788)
@@ -73,7 +80,7 @@ createServer(async(req,res)=>{
         const salt=existing?.salt || random()
         const hash=await derive(password,salt,64,{N:131072,r:8,p:1,maxmem:256*1024*1024})
         if(register) db.prepare('INSERT INTO members(name,salt,hash) VALUES(?,?,?)').run(name,salt,hash)
-        else if(!user) db.prepare('INSERT INTO account VALUES(1,?,?,?)').run(name,salt,hash)
+        else if(!user) db.prepare('INSERT INTO account(id,name,salt,hash) VALUES(1,?,?,?)').run(name,salt,hash)
         else if(!existing || !timingSafeEqual(hash,existing.hash))
           return send(401,{message:'用户名或密码错误'})
         attempts=[]
@@ -89,20 +96,48 @@ createServer(async(req,res)=>{
       return res.end(readFileSync('login.html','utf8').replace('<html ',user?'<html ':'<html data-setup ').replace('<h1>登录',user?'<h1>登录':'<h1>创建本地账号'))
     }
     if(!logged) return send(401,{message:'请刷新页面重新登录'})
-    const admin=logged.member===null
-    const enabled=admin || !!db.prepare('SELECT enabled FROM members WHERE name=?').get(logged.member)?.enabled
-    if(path==='/api/session') return send(200,{name:logged.member??user.name,admin,enabled})
+    const name=logged.member??user.name
+    const current=db.prepare('SELECT * FROM accounts WHERE name=?').get(name)
+    const admin=current?.role==='admin'
+    const enabled=admin || !!current?.enabled
+    if(path==='/api/session') return send(200,{name,admin,enabled,role:current?.role})
     if(path==='/api/users'){
       if(!admin) return send(403,{})
-      if(req.method==='GET') return send(200,{users:db.prepare('SELECT name,enabled FROM members').all()})
+      if(req.method==='GET') return send(200,{users:db.prepare("SELECT name,role,CASE WHEN role='admin' THEN 1 ELSE enabled END AS enabled FROM accounts ORDER BY role,name").all()})
       if(req.method!=='POST' || Number(req.headers['content-length']||Infinity)>1024) return send(400,{})
       let data=''
       req.setEncoding('utf8')
       for await(const chunk of req) data+=chunk
       let input
       try{input=JSON.parse(data)}catch{return send(400,{})}
-      if(typeof input?.name!=='string' || typeof input.enabled!=='boolean') return send(400,{})
-      db.prepare('UPDATE members SET enabled=? WHERE name=?').run(Number(input.enabled),input.name)
+      if(typeof input?.name!=='string') return send(400,{})
+      const target=input.name
+      const table=target===user.name?'account':'members'
+      const canManage=()=>db.prepare("SELECT 1 FROM accounts WHERE name=? AND role='admin'").get(name)
+      if(!canManage()) return send(403,{message:'权限已变化'})
+      if(input.role!==undefined){
+        if(!['admin','user'].includes(input.role)) return send(400,{message:'角色无效'})
+        const result=db.prepare("UPDATE "+table+" SET role=? WHERE name=? AND (?='admin' OR role='user' OR (SELECT COUNT(*) FROM accounts WHERE role='admin')>1)").run(input.role,target,input.role)
+        if(!result.changes) return send(409,{message:'账号不存在或仅剩一名管理员'})
+      }else if(input.password!==undefined){
+        if(typeof input.password!=='string' || input.password.length<8 || input.password.length>128)
+          return send(400,{message:'密码长度为 8–128 个字符'})
+        if(busy) return send(429,{message:'请稍后重试'})
+        busy=true
+        try{
+          const salt=random()
+          const hash=await derive(input.password,salt,64,{N:131072,r:8,p:1,maxmem:256*1024*1024})
+          if(!canManage()) return send(403,{})
+          db.exec('BEGIN IMMEDIATE')
+          try{
+            if(!db.prepare('UPDATE '+table+' SET salt=?,hash=? WHERE name=?').run(salt,hash,target).changes)
+              throw Error('账号不存在')
+            db.prepare('DELETE FROM sessions WHERE member IS ?').run(table==='account'?null:target)
+            db.exec('COMMIT')
+          }catch(e){db.exec('ROLLBACK');throw e}
+        }finally{busy=false}
+      }else if(typeof input.enabled!=='boolean' || !db.prepare("UPDATE "+table+" SET enabled=? WHERE name=? AND role='user'").run(Number(input.enabled),target).changes)
+        return send(400,{message:'账号无效'})
       return send(200,{})
     }
     if(files.has(path)){
@@ -120,8 +155,8 @@ createServer(async(req,res)=>{
     const response=await studio(new Request(origin+path,{
       method:req.method,headers,body:req.method==='POST'?Readable.toWeb(req):undefined,duplex:'half'
     }),env,new Headers(),admin?undefined:async(id,save)=>save?
-      db.prepare('INSERT OR REPLACE INTO owners VALUES(?,?)').run(id,logged.member):
-      db.prepare('SELECT name FROM owners WHERE id=?').get(id)?.name===logged.member)
+      db.prepare('INSERT OR REPLACE INTO owners VALUES(?,?)').run(id,name):
+      db.prepare('SELECT name FROM owners WHERE id=?').get(id)?.name===name)
     res.writeHead(response.status,Object.fromEntries([...response.headers].filter(([k])=>!k.startsWith('access-control-'))))
     if(response.body) Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res)
     else res.end()

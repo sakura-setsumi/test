@@ -33,7 +33,7 @@ async function enter(){
     }catch{alert('退出失败，请重试')}
   }
   document.querySelector('header').append(logout)
-  if(session.admin) addManagement()
+  if(session.admin) addManagement(session.name)
   if(session.enabled) checkService()
   else{
     document.getElementById('connection').textContent='等待管理员开通生成权限'
@@ -41,36 +41,84 @@ async function enter(){
     report('已登录，请联系管理员开通生成权限后刷新页面。')
   }
 }
-function addManagement(){
+function addManagement(current){
   const panel=document.createElement('details')
-  panel.innerHTML='<summary style="cursor:pointer;margin:16px 0;color:#c3fa75">账号管理</summary><small>开通后，该账号生成视频的费用由当前服务承担。</small><div></div>'
+  panel.className='accounts'
+  panel.innerHTML='<summary>账号管理</summary><small>管理员可管理全部账号和任务。生成视频的费用由当前服务承担。</small><p role="status"></p><div></div>'
   document.querySelector('section').append(panel)
-  const list=panel.querySelector('div')
+  const list=panel.querySelector('div'),notice=panel.querySelector('p')
+  const dialog=document.createElement('dialog')
+  dialog.className='reset'
+  dialog.innerHTML='<form><h2>重置密码</h2><p></p><label>新密码<input type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="8–128 个字符"></label><label>确认新密码<input type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><small>保存后，该账号将在所有设备上退出登录。</small><div class="row"><button type="button">取消</button><button class="active">保存新密码</button></div></form>'
+  document.body.append(dialog)
+  const form=dialog.querySelector('form')
+  const [first,second]=form.querySelectorAll('input')
+  const [cancel,submit]=form.querySelectorAll('button')
+  cancel.onclick=()=>dialog.close()
+  dialog.onclose=()=>form.reset()
+  second.oninput=first.oninput=()=>second.setCustomValidity('')
+  async function update(user,patch){
+    await request(base+'/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:user.name,...patch})})
+    if(user.name===current && patch.password) return signIn()
+    if(user.name===current && patch.role) return location.reload()
+    notice.textContent=user.name+(patch.password?' 的密码已重置，旧会话已失效':' 的权限已更新')
+    await refresh()
+  }
+  function reset(user){
+    dialog.querySelector('p').textContent='账号 · '+user.name
+    form.onsubmit=async e=>{
+      e.preventDefault()
+      if(first.value!==second.value){
+        second.setCustomValidity('两次密码输入不一致')
+        return second.reportValidity()
+      }
+      submit.disabled=cancel.disabled=true
+      try{await update(user,{password:first.value});dialog.close()}
+      catch(err){alert(err.message)}
+      finally{submit.disabled=cancel.disabled=false}
+    }
+    dialog.showModal()
+  }
   async function refresh(){
     list.textContent='加载中…'
     try{
       const {users}=await request(base+'/users')
-      list.textContent=users.length?'':'暂无注册用户'
+      const admins=users.filter(u=>u.role==='admin').length
+      list.replaceChildren()
       for(const user of users){
-        const row=document.createElement('div'),action=document.createElement('button')
-        row.className='row'
-        row.style.cssText='margin:10px 0;overflow-wrap:anywhere'
-        action.style.flex='none'
-        action.textContent=user.enabled?'停用生成':'开通生成'
-        action.onclick=async()=>{
-          action.disabled=true
-          try{
-            await request(base+'/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:user.name,enabled:!user.enabled})})
-            await refresh()
-          }catch(e){alert(e.message);action.disabled=false}
+        const admin=user.role==='admin'
+        const row=document.createElement('div')
+        row.innerHTML='<div class="row"><strong></strong><b></b></div><div class="controls"></div>'
+        row.querySelector('strong').textContent=user.name+(user.name===current?'（我）':'')
+        row.querySelector('b').textContent=admin?'管理员':user.enabled?'普通用户 · 已开通':'普通用户 · 未开通'
+        function button(text,fn){
+          const btn=document.createElement('button')
+          btn.textContent=text
+          btn.onclick=async()=>{
+            btn.disabled=true
+            try{await fn()}catch(e){alert(e.message)}finally{btn.disabled=false}
+          }
+          row.lastChild.append(btn)
+          return btn
         }
-        row.append(user.name,action)
+        if(!admin) button(user.enabled?'停用生成':'开通生成',()=>update(user,{enabled:!user.enabled}))
+        const change=button(admin?'设为普通用户':'设为管理员',()=>{
+          const message=admin?'降为普通用户？该账号将失去管理权限，恢复原有生成权限。':'设为管理员？该账号将可以管理所有账号、重置密码和访问全部任务。'
+          if(confirm('将「'+user.name+'」'+message)) return update(user,{role:admin?'user':'admin'})
+        })
+        if(admin && admins===1){
+          change.disabled=true
+          change.title='必须保留至少一位管理员'
+          change.textContent='唯一管理员'
+        }
+        button('重置密码',()=>reset(user))
         list.append(row)
       }
     }catch(e){list.textContent=e.message}
   }
   panel.ontoggle=()=>{if(panel.open) refresh()}
 }
+
 enter()
 window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})
 function signIn(){location.replace(localMode?'/':'/login.html')}

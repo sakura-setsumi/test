@@ -42,6 +42,13 @@ try{
   assert.equal((await fetch(origin+'/api/videos',{headers:guest,method:'POST'})).status,403)
   assert.equal((await fetch(origin+'/api/users',{headers,method:'POST',body:JSON.stringify({name:'会员',enabled:true})})).status,200)
   assert.equal((await (await fetch(origin+'/api/session',{headers:guest})).json()).enabled,true)
+  const change=async(name,patch)=>(await fetch(origin+'/api/users',{headers,method:'POST',body:JSON.stringify({name,...patch})})).status
+  assert.equal(await change('测试',{role:'user'}),409)
+  assert.equal(await change('会员',{role:'admin'}),200)
+  assert.equal((await fetch(origin+'/api/users',{headers:guest})).status,200)
+  assert.equal(await change('会员',{role:'user'}),200)
+  assert.equal(await change('会员',{password:'replacement'}),200)
+  assert.equal((await fetch(origin+'/api/session',{headers:guest})).status,401)
   assert.equal((await fetch(origin+'/logout',{headers,method:'POST'})).status,200)
   assert.equal((await fetch(origin+'/api/health',{headers})).status,401)
   console.log('本地登录测试通过')
