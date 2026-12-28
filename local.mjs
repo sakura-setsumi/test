@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
-import worker from './worker.ts'
+import {studio} from './worker.ts'
 
 const derive=promisify(scrypt)
 const random=()=>randomBytes(32).toString('hex')
@@ -13,7 +13,7 @@ const db=new DatabaseSync(process.env.FRAMELAB_DB || 'framelab.sqlite')
 db.exec(`CREATE TABLE IF NOT EXISTS account(id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, salt TEXT, hash BLOB);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires INTEGER);`)
 const account=()=>db.prepare('SELECT * FROM account').get()
-const env={STUDIO_PASSWORD:random(),TOAPIS_API_KEY:process.env.TOAPIS_API_KEY}
+const env={TOAPIS_API_KEY:process.env.TOAPIS_API_KEY}
 const port=Number(process.env.PORT || 8788)
 const files=new Map([['/','index.html'],['/app.js','app.js'],['/media.mjs','media.mjs']])
 let busy=false, attempts=[]
@@ -76,7 +76,7 @@ createServer(async(req,res)=>{
     }
     if(path==='/' && !logged){
       res.setHeader('Content-Type','text/html; charset=utf-8')
-      return res.end(readFileSync('login.html','utf8').replaceAll('待设置',user?'登录':'创建本地账号'))
+      return res.end(readFileSync('login.html','utf8').replaceAll('登录',user?'登录':'创建本地账号'))
     }
     if(!logged) return send(401,{message:'请刷新页面重新登录'})
     if(files.has(path)){
@@ -86,11 +86,13 @@ createServer(async(req,res)=>{
     }
     if(!/^\/api\/(health|videos|uploads)(\/|$)/.test(path) || !['GET','POST'].includes(req.method))
       return send(404,{})
-    const headers=new Headers({'X-Studio':env.STUDIO_PASSWORD})
+    if(path==='/api/health') return send(200,{service:'framelab',modelReady:!!env.TOAPIS_API_KEY})
+    if(!env.TOAPIS_API_KEY) return send(503,{message:'服务尚未配置'})
+    const headers=new Headers()
     for(const key of ['content-type','content-length']) if(req.headers[key]) headers.set(key,req.headers[key])
-    const response=await worker.fetch(new Request(origin+path,{
+    const response=await studio(new Request(origin+path,{
       method:req.method,headers,body:req.method==='POST'?Readable.toWeb(req):undefined,duplex:'half'
-    }),env)
+    }),env,new Headers())
     res.writeHead(response.status,Object.fromEntries([...response.headers].filter(([k])=>!k.startsWith('access-control-'))))
     if(response.body) Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res)
     else res.end()

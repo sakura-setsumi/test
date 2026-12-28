@@ -1,28 +1,30 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>待设置 · 帧间 FrameLab</title>
+<title>登录 · 帧间 FrameLab</title>
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#232c22,transparent 60%),#101114;color:#f3f4f6;font:15px system-ui}
 form{width:min(390px,92vw);padding:32px;background:#191a1f;border:1px solid #33363b;border-radius:20px}
 strong{color:#c3fa75}label{display:block;margin-top:18px}input,button{font:inherit;color:inherit;width:100%;padding:13px;margin-top:8px;background:#101114;border:1px solid #404047;border-radius:10px;outline-color:#c3fa75}
 button{cursor:pointer;margin-top:24px;background:#c3fa75;color:#14200e;font-weight:bold}p{color:#ffaaa0;margin-bottom:0}p:empty{display:none}
 </style>
-<form><strong>◩　帧间　FrameLab</strong><h1>待设置</h1>
+<form method="post"><strong>◩　帧间　FrameLab</strong><h1>登录</h1>
 <label>用户名<input name="name" required maxlength="40" autocomplete="username" autofocus></label>
-<label>密码<input name="password" required type="password" minlength="8" maxlength="128" placeholder="至少 8 个字符" autocomplete="current-password"></label>
-<button>待设置</button><p role="alert"></p></form>
+<label>密码<input name="password" required type="password" minlength="8" maxlength="128" placeholder="请输入密码" autocomplete="current-password"></label>
+<button>登录</button><p role="alert"></p></form>
 <script>
 const form=document.querySelector('form'),button=form.querySelector('button')
+const localMode=['127.0.0.1','localhost'].includes(location.hostname)
+if(!localMode) form.elements.password.minLength=1
 const setup=button.textContent==='创建本地账号'
 if(setup) form.elements.password.autocomplete='new-password'
 form.onsubmit=async event=>{
   event.preventDefault()
   button.disabled=true
   try{
-    const response=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(form)),setup})})
+    const response=await fetch(localMode?'/login':'https://test-api.fengsy.cyou/api/login',{credentials:'include',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(form)),setup})})
     if(response.ok) return location.replace('/')
     form.querySelector('p').textContent=(await response.json()).message || '请重试'
-  }catch{form.querySelector('p').textContent='无法连接本地服务'}
+  }catch{form.querySelector('p').textContent='无法连接登录服务'}
   finally{button.disabled=false}
 }
 </script></html>

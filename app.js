@@ -1,21 +1,4 @@
 const localMode=document.documentElement.hasAttribute('data-local')
-if(localMode){
-  const pass=document.getElementById('pass')
-  pass.disabled=pass.hidden=true
-  document.querySelector('label[for="pass"]').hidden=true
-  document.querySelector('details').hidden=true
-  const logout=document.createElement('button')
-  logout.textContent='退出登录'
-  logout.style.flex='none'
-  logout.onclick=async()=>{
-    try{
-      if((await fetch('/logout',{method:'POST'})).ok) return location.replace('/')
-    }catch{}
-    alert('退出失败，请重试')
-  }
-  document.querySelector('header').append(logout)
-  window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})
-}
 const base = localMode ? "/api" : "https://test-api.fengsy.cyou/api"
 const api = base + "/videos"
 let ready = false
@@ -30,7 +13,30 @@ async function checkService() {
     label.textContent = "接口未连接 · 本地预览"
   }
 }
-checkService()
+async function enter(){
+  if(!localMode){
+    try{await request(base+'/session')}
+    catch{
+      document.getElementById('connection').textContent='登录服务连接失败，请刷新'
+      return
+    }
+  }
+  document.querySelector('main').hidden=false
+  const logout=document.createElement('button')
+  logout.textContent='退出登录'
+  logout.style.flex='none'
+  logout.onclick=async()=>{
+    try{
+      await request(localMode?'/logout':base+'/logout',{method:'POST'})
+      location.replace('/')
+    }catch{alert('退出失败，请重试')}
+  }
+  document.querySelector('header').append(logout)
+  checkService()
+}
+enter()
+window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})
+function signIn(){location.replace(localMode?'/':'/login.html')}
 const el = id => document.getElementById(id)
 const report = text => el('status').textContent = text
 const files = []
@@ -106,19 +112,20 @@ for (const [id, input] of [['clip','ref']]) {
   el('mentionVideo').onclick=()=>insertMention('@video_1')
 }
 async function request(url, options) {
-  const response = await fetch(url,options)
+  const response = await fetch(url,{...options,credentials:'include'})
+  if(response.status===401) signIn()
   const data = await response.json().catch(()=>{throw Error('服务返回异常 HTTP '+response.status)})
   if (!response.ok) throw Error(data.message || '请求失败')
   return data
 }
 const uploaded = new WeakMap()
-function sendFile(file,kind,label,headers) {
+function sendFile(file,kind,label) {
   const cached = uploaded.get(file)
-  if(cached && cached.until>Date.now() && cached.owner===headers['X-Studio']) return Promise.resolve(cached.url)
+  if(cached && cached.until>Date.now()) return Promise.resolve(cached.url)
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest()
     xhr.open('POST',base+'/uploads/'+kind)
-    xhr.setRequestHeader('X-Studio',headers['X-Studio'])
+    xhr.withCredentials=true
     xhr.timeout=600000
     xhr.responseType='json'
     xhr.upload.onprogress=e=>{
@@ -126,9 +133,10 @@ function sendFile(file,kind,label,headers) {
     }
     xhr.upload.onload=()=>report(label+' · 等待 ToAPIs 确认')
     xhr.onload=()=>{
+      if(xhr.status===401) signIn()
       const url=xhr.response?.url
       if(xhr.status!==200 || !url) return reject(Error(xhr.response?.message || label+'上传失败 HTTP '+xhr.status))
-      uploaded.set(file,{url,owner:headers['X-Studio'],until:Date.now()+600000})
+      uploaded.set(file,{url,until:Date.now()+600000})
       resolve(url)
     }
     xhr.onerror=xhr.ontimeout=()=>reject(Error(label+'网络中断或超时'))
@@ -152,7 +160,6 @@ el('editor').onsubmit = async event => {
   const muse=isMuse()
   if(files.length>maxImages()) return report('当前模型最多支持 '+maxImages()+' 张图片，请移除多余图片')
   const duration = el('times').value
-  const headers = {'X-Studio':el('pass').value.trim()}
   if(!confirm('确认使用 '+el('model').selectedOptions[0].text+' 提交 '+duration+' 秒的付费生成任务？')) return
   const form = new FormData()
   const selected=[...files]
@@ -167,12 +174,12 @@ el('editor').onsubmit = async event => {
     const clip=video?await convertMedia(video,compact,muse):null
     if(clip && clip.size>25000000) throw Error("调整尺寸后超过 25 MB")
     for(const [i,file] of selected.entries()) {
-      form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length,headers))
+      form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length))
     }
-    if(clip) form.append('videoUrl',await sendFile(clip,'videos','参考视频',headers))
+    if(clip) form.append('videoUrl',await sendFile(clip,'videos','参考视频'))
     phase='创建任务'
     report('素材已就绪，正在创建任务…')
-    job = await request(api,{method:'POST',body:form,headers})
+    job = await request(api,{method:'POST',body:form})
     phase='查询任务'
     report('已提交任务 '+job.id)
     let failures=0
@@ -180,7 +187,7 @@ el('editor').onsubmit = async event => {
     for (let i=0;i<300;i++) {
       let state
       try {
-        state = await request(url,{headers})
+        state = await request(url)
         failures=0
       } catch(e) {
         if(++failures>3) throw e
@@ -198,7 +205,8 @@ el('editor').onsubmit = async event => {
           e.preventDefault()
           try {
             report('正在下载…')
-            const res = await fetch(url+'/download',{headers})
+            const res = await fetch(url+'/download',{credentials:'include'})
+            if(res.status===401) signIn()
             if(!res.ok) throw Error()
             const link = document.createElement('a')
             const blob=await res.blob()
@@ -269,48 +277,6 @@ field.onkeydown = e=>{
 document.addEventListener('click',e=>{
   if(e.target!==field && !menu.contains(e.target)) menu.hidden=true
 })
-
-async function manage(body) {
-  const headers={'X-Studio':el('pass').value.trim(),'Content-Type':'application/json'}
-  const endpoint=base+'/invites'
-  el('notice').textContent=''
-  el('issue').disabled=true
-  try {
-    if(body) {
-      const result=await request(endpoint,{method:'POST',headers,body:JSON.stringify(body)})
-      el('issued').hidden=!result.invite
-      el('token').value=result.invite||''
-      if(result.invite) el('person').value=''
-    }
-    const {items}=await request(endpoint,{headers})
-    el('people').replaceChildren()
-    el('notice').textContent='有效访问码 '+items.length+' 个'
-    for(const {name,id} of items) {
-      const row=document.createElement('div')
-      row.className='row'
-      const stop=document.createElement('button')
-      stop.textContent='停用'
-      stop.onclick=()=>{if(confirm('停用 '+name+' 的访问码？')) manage({revoke:id})}
-      row.append(name+' · '+id.slice(0,6),stop)
-      el('people').append(row)
-    }
-  } catch(e) {el('notice').textContent=e.message}
-  finally {el('issue').disabled=false}
-}
-el('load').onclick=()=>manage()
-el('issue').onclick=()=>manage({name:el('person').value})
-el('copy').onclick=async()=>{
-  try {
-    await navigator.clipboard.writeText('https://test.fengsy.cyou/\n访问码：'+el('token').value)
-    el('notice').textContent='已复制网址和访问码'
-  } catch { el('token').select() }
-}
-el('pass').oninput=()=>{
-  el('issued').hidden=true
-  el('token').value=''
-  el('people').replaceChildren()
-  el('notice').textContent=''
-}
 
 const compressed=new WeakMap()
 function targetSize(w,h) {

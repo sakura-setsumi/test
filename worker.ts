@@ -9,7 +9,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const headers = new Headers({
       "Access-Control-Allow-Origin":"https://test.fengsy.cyou",
-      "Access-Control-Allow-Headers":"Content-Type, X-Studio",
+      "Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Credentials":"true",
       "Access-Control-Allow-Methods":"GET, POST, OPTIONS",
       "Cache-Control":"no-store"
     })
@@ -21,31 +21,45 @@ export default {
     if(path==="/api/health" && req.method==="GET")
       return json(200,{service:"framelab",modelReady:ready,model,models:[model,museModel]})
     if(!ready) return error(503,"服务尚未配置")
-    const code=req.headers.get("X-Studio")||""
-    const admin=code===env.STUDIO_PASSWORD
-    async function storage(op:string,key="",value?:unknown) {
-      const stub=env.ACCESS.get(env.ACCESS.idFromName("studio"))
-      const res=await stub.fetch("https://internal/",{method:"POST",body:JSON.stringify({op,key,value})})
+    if(req.method==="POST" && req.headers.get("Origin")!=="https://test.fengsy.cyou")
+      return error(403,"请求来源无效")
+    const stub=env.ACCESS.get(env.ACCESS.idFromName("studio"))
+    async function storage(op:string,key:string){
+      const res=await stub.fetch("https://internal/",{method:"POST",body:JSON.stringify({op,key})})
+      if(!res.ok) throw Error("会话服务异常")
       return await res.json()
     }
-    if(path==="/api/invites"){
-      if(!admin) return error(403,"请输入管理员密码")
-      if(req.method==="GET") return json(200,{items:await storage("list")})
-      if(req.method!=="POST") return error(405,"方法错误")
+    const cookie=(token:string,age:number)=>headers.set("Set-Cookie",
+      "__Host-fl="+token+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+age)
+    if(path==="/api/login" && req.method==="POST"){
+      if(!req.headers.get("Content-Type")?.startsWith("application/json") ||
+         Number(req.headers.get("Content-Length")||Infinity)>4096) return error(400,"登录请求无效")
+      const ip=await digest(req.headers.get("CF-Connecting-IP")||"unknown")
+      if(!await storage("attempt","limit:"+ip)) return error(429,"尝试过于频繁，请稍后重试")
       const body=await req.json().catch(()=>null) as any
-      if(/^[a-f0-9]{64}$/.test(body?.revoke)){
-        await storage("delete","code:"+body.revoke)
-        return json(200,{ok:true})
-      }
-      const name=String(body?.name||"").trim()
-      if(!name || name.length>40) return error(400,"请填写使用人备注")
-      const invite=crypto.randomUUID().replaceAll("-","")
-      const id=await digest(invite)
-      await storage("put","code:"+id,{name,id})
-      return json(201,{invite})
+      if(body?.name!=="admin" || body.password!==env.STUDIO_PASSWORD) return error(401,"用户名或密码错误")
+      const token=crypto.randomUUID()
+      await storage("create","session:"+await digest(token))
+      cookie(token,86400)
+      return json(200,{ok:true})
     }
-    const owner=admin?"admin":/^[0-9a-f]{32}$/.test(code)?await digest(code):""
-    if(!admin && (!owner || !await storage("get","code:"+owner))) return error(403,"访问码无效或已停用")
+    const token=req.headers.get("Cookie")?.match(/(?:^|; *)__Host-fl=([a-f0-9-]{36})(?:;|$)/)?.[1]
+    const key=token?"session:"+await digest(token):""
+    if(path==="/api/logout" && req.method==="POST"){
+      if(key) await storage("delete",key)
+      cookie("",0)
+      return json(200,{ok:true})
+    }
+    if(!key || !await storage("valid",key)) return error(401,"请重新登录")
+    if(path==="/api/session" && req.method==="GET") return json(200,{name:"admin"})
+    return studio(req,env,headers)
+  }
+}
+
+export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:Headers){
+    const path=new URL(req.url).pathname
+    const json = (status:number,data:object) => Response.json(data,{status,headers})
+    const error = (status:number,message:string) => json(status,{message})
     const asset = /^\/api\/uploads\/(images|videos)$/.exec(path)
     const create = !!asset || path==="/api/videos"
     const task = /^\/api\/videos\/([A-Za-z0-9_-]{1,120})(\/download)?$/.exec(path)
@@ -129,10 +143,8 @@ export default {
         const id = job.id || job.task_id
         if(!id || !validId.test(id)) return error(502,"未收到任务编号，请检查 ToAPIs 记录后再试")
         stage="记录任务归属"
-        if(!admin) await storage("put","job:"+id,owner)
         return json(202,{id})
       }
-      if(!admin && await storage("get","job:"+task![1])!==owner) return error(403,"无权查看此任务")
       const state = await upstream(videos+"/"+task![1])
       if(state.status==="failed") return json(200,{status:"failed",message:"生成失败，请在 ToAPIs 查看任务详情"})
       if(state.status!=="completed") return json(200,{status:state.status==="queued"?"queued":"processing"})
@@ -147,17 +159,34 @@ export default {
     } catch(e) {
       return e instanceof Response ? e : error(502,stage+"连接异常"+(stage==="创建任务"?"，请先核对任务日志，避免重复计费":"，请稍后重试"))
     }
-  }
 }
 export class Access {
   store:any
   constructor(state:any) { this.store=state.storage }
   async fetch(req:Request) {
-    const {op,key,value}=await req.json() as any
-    if(op==="list") return Response.json([...((await this.store.list({prefix:"code:"})).values())])
-    if(op==="put") { await this.store.put(key,value); return Response.json(true) }
+    const {op,key}=await req.json() as any
+    const now=Date.now()
     if(op==="delete") return Response.json(await this.store.delete(key))
-    return Response.json(await this.store.get(key) ?? null)
+    const entry=await this.store.get(key)
+    if(op==="valid") return Response.json(entry?.expires>now)
+    if(op==="attempt"){
+      const limit=entry?.expires>now?entry:{count:0,expires:now+60000}
+      if(limit.count>=10) return Response.json(false)
+      limit.count++
+      await this.store.put(key,limit)
+    }else await this.store.put(key,{expires:now+86400000})
+    if(!await this.store.getAlarm()) await this.store.setAlarm(now+3600000)
+    return Response.json(true)
+  }
+  async alarm(){
+    let remaining=false
+    for(const prefix of ["session:","limit:"]){
+      for(const [key,value] of await this.store.list({prefix})){
+        if(value.expires<=Date.now()) await this.store.delete(key)
+        else remaining=true
+      }
+    }
+    if(remaining) await this.store.setAlarm(Date.now()+3600000)
   }
 }
 

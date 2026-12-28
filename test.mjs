@@ -1,8 +1,13 @@
-import worker from "./worker.ts"
+import worker,{Access} from "./worker.ts"
 import assert from "node:assert/strict"
 const env={TOAPIS_API_KEY:"mock",STUDIO_PASSWORD:"local"}
-async function run(path,method,status,body,password="local"){
-  const headers={"X-Studio":password}
+const records=new Map()
+const access=new Access({storage:{get:k=>records.get(k),put:(k,v)=>records.set(k,v),delete:k=>records.delete(k),getAlarm:()=>1}})
+env.ACCESS={idFromName:n=>n,get:()=>({fetch:(url,init)=>access.fetch(new Request(url,init))})}
+let cookie=''
+async function run(path,method,status,body,session=cookie){
+  const headers={Origin:'https://test.fengsy.cyou',Cookie:session}
+  if(path==='login') headers['Content-Type']='application/json'
   const req=new Request("https://example.org/api/"+path,{method,body,headers})
   if(body) req.headers.set("Content-Length",String((await req.clone().arrayBuffer()).byteLength))
   const response=await worker.fetch(req,env)
@@ -26,7 +31,12 @@ globalThis.fetch=async(url,options)=>{
 }
 await run("health","GET",200)
 await run("videos","OPTIONS",204)
-await run("videos","POST",403,null,"wrong")
+await run("videos","POST",401)
+await run("login","POST",401,JSON.stringify({name:'admin',password:'wrong'}))
+const auth=await run("login","POST",200,JSON.stringify({name:'admin',password:'local'}))
+cookie=auth.headers.get('set-cookie').split(';')[0]
+await run('session','GET',200)
+await run('invites','GET',404)
 const form=new FormData()
 form.set("prompt","镜头向前")
 form.set("duration","30")
@@ -69,3 +79,6 @@ refs.set('duration','4')
 await run('videos','POST',202,refs)
 refs.set('model','unknown')
 await run('videos','POST',400,refs)
+
+await run('logout','POST',200)
+await run('session','GET',401)
