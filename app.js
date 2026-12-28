@@ -1,4 +1,22 @@
-const base = "https://test-api.fengsy.cyou/api"
+const localMode=document.documentElement.hasAttribute('data-local')
+if(localMode){
+  const pass=document.getElementById('pass')
+  pass.disabled=pass.hidden=true
+  document.querySelector('label[for="pass"]').hidden=true
+  document.querySelector('details').hidden=true
+  const logout=document.createElement('button')
+  logout.textContent='退出登录'
+  logout.style.flex='none'
+  logout.onclick=async()=>{
+    try{
+      if((await fetch('/logout',{method:'POST'})).ok) return location.replace('/')
+    }catch{}
+    alert('退出失败，请重试')
+  }
+  document.querySelector('header').append(logout)
+  window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})
+}
+const base = localMode ? "/api" : "https://test-api.fengsy.cyou/api"
 const api = base + "/videos"
 let ready = false
 async function checkService() {

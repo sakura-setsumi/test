@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+const dir=mkdtempSync(join(tmpdir(),'framelab-'))
+const origin='http://127.0.0.1:19878'
+let server
+async function start(){
+  server=spawn(process.execPath,['local.mjs'],{env:{...process.env,PORT:'19878',FRAMELAB_DB:join(dir,'test.db'),TOAPIS_API_KEY:''},windowsHide:true})
+  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('启动失败')})])
+}
+async function stop(){
+  if(server?.exitCode===null && !server.signalCode){
+    const done=once(server,'exit')
+    server.kill()
+    await done
+  }
+}
+const login=(setup,password='测试密码123456')=>fetch(origin+'/login',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({name:'测试',password,setup})})
+try{
+  await start()
+  assert.match(await (await fetch(origin)).text(),/创建本地账号/)
+  assert.equal((await fetch(origin+'/api/health')).status,401)
+  assert.equal((await login(true)).status,200)
+  assert.equal((await login(true)).status,409)
+  await stop()
+  await start()
+  assert.equal((await login(false,'wrongpass')).status,401)
+  const session=await login(false)
+  assert.equal(session.status,200)
+  const headers={cookie:session.headers.get('set-cookie').split(';')[0],origin}
+  assert.match(await (await fetch(origin,{headers})).text(),/data-local/)
+  assert.equal((await fetch(origin+'/api/health',{headers})).status,200)
+  assert.equal((await fetch(origin+'/logout',{headers,method:'POST'})).status,200)
+  assert.equal((await fetch(origin+'/api/health',{headers})).status,401)
+  console.log('本地登录测试通过')
+}finally{
+  await stop()
+  rmSync(dir,{recursive:true})
+}

@@ -1,5 +1,8 @@
 {
   "dependencies": {
     "mediabunny": "^1.66.8"
+  },
+  "scripts": {
+    "start": "node local.mjs"
   }
 }

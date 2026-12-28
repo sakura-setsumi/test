@@ -24,3 +24,11 @@ GET /api/health 仅检查配置。其他接口要求 X-Studio 请求头。POST /
 
 生成与计费固定为 720p。下载直接保存 720p 原片。输入 @ 可选择图片或参考视频。参考视频宽度不在 700–4553 像素时会尝试自动调整。运行 node sizes.test.mjs 检查尺寸计算。media.mjs 来自 mediabunny 1.66.8 的 dist/bundles/mediabunny.min.mjs，许可证见 MEDIA-LICENSE.txt。
 
+
+## 本地登录
+
+在 FrameLab 目录使用 Node.js 24 执行 `npm start`，打开 http://127.0.0.1:8788 。第一次访问创建唯一账号，密码长度为 8–128 个字符。以后用用户名和密码登录，会话有效期为 24 小时。服务仅监听本机，请在启动后及时创建账号。同一台电脑上的其他用户也能访问该端口。
+
+账号和会话保存在项目目录的 framelab.sqlite，密码使用 scrypt 加盐存储。请保护数据库文件。运行 `node login.test.mjs` 可用独立临时库测试登录。
+
+本地模式无需访问码。默认可登录并预览工作台，生成视频需在启动前设置环境变量 TOAPIS_API_KEY，调用会产生费用。线上静态站点仍沿用访问码机制。
