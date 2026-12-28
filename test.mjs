@@ -7,13 +7,13 @@ const sqlite=new DatabaseSync(':memory:')
 sqlite.exec(readFileSync('schema.sql','utf8'))
 const DB={
   prepare(sql){
-    const stmt=sqlite.prepare(sql)
+    const stmt=()=>sqlite.prepare(sql)
     let args=[]
     return {
       bind(...values){args=values;return this},
-      first:()=>stmt.get(...args)??null,
-      all:()=>({results:stmt.all(...args)}),
-      run:()=>({meta:stmt.run(...args)})
+      first:()=>stmt().get(...args)??null,
+      all:()=>({results:stmt().all(...args)}),
+      run:()=>({meta:stmt().run(...args)})
     }
   },
   batch(items){
@@ -25,6 +25,8 @@ const DB={
     }catch(e){sqlite.exec('ROLLBACK');throw e}
   }
 }
+// Exercise the pre-role production schema as well as the fresh schema.
+sqlite.exec("ALTER TABLE users DROP COLUMN role")
 const records=new Map([
   ['user:旧用户',{salt:'salt',hash:'hash',enabled:true}],
   ['owner:previous','旧用户'],
@@ -33,10 +35,11 @@ const records=new Map([
 ])
 let ready
 const state={blockConcurrencyWhile:fn=>{ready=fn()},storage:{list:({prefix})=>new Map([...records].filter(([k])=>k.startsWith(prefix)))}}
-new Access(state,{DB})
+new Access(state,{DB,...env})
 await ready
 assert.deepEqual(JSON.parse(sqlite.prepare('SELECT counts FROM migration').get().counts),{users:1,tasks:1,sessions:1,limits:0})
 assert.equal(sqlite.prepare('SELECT name FROM sessions').get().name,'旧用户')
+delete env.STUDIO_PASSWORD
 const access=new Access(state,{DB})
 await ready
 
@@ -120,10 +123,11 @@ await run('videos','POST',400,refs)
 await run('logout','POST',200)
 await run('session','GET',401)
 
-const data=JSON.stringify({name:'新用户',password:'12345678'})
+const data=JSON.stringify({role:'admin',name:'新用户',password:'12345678'})
 await run('register','POST',409,JSON.stringify({name:'admin',password:'12345678'}))
 const member=(await run('register','POST',200,data)).headers.get('set-cookie').split(';')[0]
 await run('register','POST',409,data)
+assert.equal((await (await run('session','GET',200,null,member)).json()).role,'user')
 await run('users','GET',403,null,member)
 await run('videos','POST',403,null,member)
 await run('login','POST',200,data)
@@ -133,3 +137,9 @@ await run('users','POST',200,JSON.stringify({name:'新用户',enabled:true}))
 await run('videos/abc','GET',403,null,member)
 await run('videos','POST',202,form,member)
 await run('videos/abc','GET',200,null,member)
+
+await run('users','POST',400,JSON.stringify({name:'admin',enabled:false}))
+sqlite.exec("UPDATE users SET role='user' WHERE name='admin'")
+await run('users','GET',403)
+sqlite.exec("UPDATE users SET role='admin' WHERE name='新用户'")
+await run('users','GET',200,null,member)

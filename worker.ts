@@ -1,4 +1,4 @@
-type Env = { ACCESS:any, TOAPIS_API_KEY:string, STUDIO_PASSWORD:string }
+type Env = { ACCESS:any, TOAPIS_API_KEY:string }
 const model = "kling-4.0-flash"
 const museModel = "muse-video-2"
 const endpoint = "https://api.toapis.cn/v1/"
@@ -17,7 +17,7 @@ export default {
     const error = (status:number,message:string) => json(status,{message})
     const path = new URL(req.url).pathname
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers})
-    const ready = Boolean(env.TOAPIS_API_KEY && env.STUDIO_PASSWORD)
+    const ready = Boolean(env.TOAPIS_API_KEY)
     if(path==="/api/health" && req.method==="GET")
       return json(200,{service:"framelab",modelReady:ready,model,models:[model,museModel]})
     if(!ready) return error(503,"服务尚未配置")
@@ -44,22 +44,14 @@ export default {
         return error(400,"请填写用户名和密码")
       if(register && (password.length<8 || password.length>128))
         return error(400,"密码长度为 8–128 个字符")
-      if(name.toLowerCase()==="admin"){
-        if(register) return error(409,"用户名已被使用")
-        if(name!=="admin" || password!==env.STUDIO_PASSWORD) return error(401,"用户名或密码错误")
-      }else{
-        const key="user:"+name
-        const account=await storage("get",key)
-        if(register && account) return error(409,"用户名已被使用")
-        const salt=account?.salt || crypto.randomUUID()
-        const enc=new TextEncoder()
-        const secret=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"])
-        const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc.encode(salt),iterations:100000},secret,256)
-        const hash=await digest(Array.from(new Uint8Array(bits)).join(","))
-        if(register){
-          if(!await storage("register",key,{name,salt,hash,enabled:false})) return error(409,"用户名已被使用")
-        }else if(hash!==account?.hash) return error(401,"用户名或密码错误")
-      }
+      const key="user:"+name
+      const account=await storage("get",key)
+      if(register && (account || name.toLowerCase()==="admin")) return error(409,"用户名已被使用")
+      const salt=account?.salt || crypto.randomUUID()
+      const hash=await passwordHash(password,salt)
+      if(register){
+        if(!await storage("register",key,{salt,hash})) return error(409,"用户名已被使用")
+      }else if(hash!==account?.hash) return error(401,"用户名或密码错误")
       const token=crypto.randomUUID()
       await storage("create","session:"+await digest(token),name)
       cookie(token,86400)
@@ -74,9 +66,11 @@ export default {
     }
     const name=key && await storage("valid",key)
     if(!name) return error(401,"请重新登录")
-    const admin=name==="admin"
-    const enabled=admin || !!(await storage("get","user:"+name))?.enabled
-    if(path==="/api/session") return json(200,{name,admin,enabled})
+    const account=await storage("get","user:"+name)
+    if(!account) return error(401,"请重新登录")
+    const admin=account.role==="admin"
+    const enabled=admin || !!account.enabled
+    if(path==="/api/session") return json(200,{name,admin,enabled,role:account.role})
     if(path==="/api/users"){
       if(!admin) return error(403,"仅管理员可操作")
       if(req.method==="GET") return json(200,{users:await storage("list","user:")})
@@ -204,13 +198,28 @@ export class Access {
   constructor(state:any,env:any) {
     this.db=env.DB
     state.blockConcurrencyWhile(async()=>{
+      await this.importLegacy(state)
+      if(await this.db.prepare("SELECT id FROM migration WHERE id=2").first()) return
+      if(!env.STUDIO_PASSWORD) throw Error("缺少首次迁移所需的管理员密钥")
+      const salt=crypto.randomUUID()
+      const hash=await passwordHash(env.STUDIO_PASSWORD,salt)
+      const batch=[]
+      if(!await this.db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='role'").first()){
+        batch.push(this.db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('admin','user'))"))
+      }
+      batch.push(this.db.prepare("INSERT INTO users(name,salt,hash,enabled,role) VALUES('admin',?,?,1,'admin')").bind(salt,hash))
+      batch.push(this.db.prepare("INSERT INTO migration VALUES(2,?,?)").bind(Date.now(),JSON.stringify({admins:1})))
+      await this.db.batch(batch)
+    })
+  }
+  async importLegacy(state:any){
       if(await this.db.prepare("SELECT id FROM migration WHERE id=1").first()) return
       const now=Date.now()
       const statements:any[]=[]
       const counts:Record<string,number>={users:0,sessions:0,tasks:0,limits:0}
       const add=(table:string,...args:any[])=>{
         counts[table]++
-        statements.push(this.db.prepare("INSERT INTO "+table+" VALUES("+args.map(()=>"?").join(",")+")").bind(...args))
+        statements.push(this.db.prepare("INSERT INTO "+table+(table==="users"?"(name,salt,hash,enabled)":"")+" VALUES("+args.map(()=>"?").join(",")+")").bind(...args))
       }
       for(const prefix of ["user:","session:","owner:","limit:"]){
         for(const [key,v] of await state.storage.list({prefix})){
@@ -226,7 +235,6 @@ export class Access {
       statements.push(this.db.prepare("INSERT INTO migration VALUES(1,CASE WHEN "+check+" THEN ? ELSE NULL END,?)")
         .bind(...Object.values(counts),now,JSON.stringify(counts)))
       await this.db.batch(statements)
-    })
   }
   async fetch(req:Request){
     const {op,key,value}=await req.json() as any
@@ -235,13 +243,13 @@ export class Access {
     const query=(sql:string,...args:any[])=>this.db.prepare(sql).bind(...args)
     const changed=async(sql:string,...args:any[])=>Response.json((await query(sql,...args).run()).meta.changes>0)
     switch(op){
-      case "list": return Response.json((await this.db.prepare("SELECT name,enabled FROM users ORDER BY name").all()).results
+      case "list": return Response.json((await this.db.prepare("SELECT name,enabled FROM users WHERE role='user' ORDER BY name").all()).results
         .map((u:any)=>({...u,enabled:!!u.enabled})))
       case "get": return Response.json(key.startsWith("user:")?
         await query("SELECT * FROM users WHERE name=?",id).first():
         (await query("SELECT owner FROM tasks WHERE id=?",id).first())?.owner??null)
-      case "register": return changed("INSERT INTO users VALUES(?,?,?,0) ON CONFLICT(name) DO NOTHING",id,value.salt,value.hash)
-      case "enable": return changed("UPDATE users SET enabled=? WHERE name=?",Number(value),id)
+      case "register": return changed("INSERT INTO users(name,salt,hash,enabled,role) VALUES(?,?,?,0,'user') ON CONFLICT(name) DO NOTHING",id,value.salt,value.hash)
+      case "enable": return changed("UPDATE users SET enabled=? WHERE name=? AND role='user'",Number(value),id)
       case "save": return changed("INSERT INTO tasks VALUES(?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner",id,value)
       case "valid": return Response.json((await query("SELECT name FROM sessions WHERE token_hash=? AND expires>?",id,now).first())?.name??null)
       case "create": return changed("INSERT INTO sessions VALUES(?,?,?)",id,value,now+86400000)
@@ -264,4 +272,11 @@ export class Access {
 async function digest(code:string) {
   const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code))
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("")
+}
+
+async function passwordHash(password:string,salt:string){
+  const enc=new TextEncoder()
+  const secret=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"])
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc.encode(salt),iterations:100000},secret,256)
+  return digest(Array.from(new Uint8Array(bits)).join(","))
 }

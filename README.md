@@ -18,7 +18,7 @@ GET /api/health 仅检查配置。业务接口使用登录会话。POST /api/vid
 
 ## 线上登录
 
-使用 admin 和 Worker 的 STUDIO_PASSWORD 登录。会话保存于 Cloudflare D1，24 小时有效，退出后立即失效。每个 IP 每分钟最多尝试 10 次。线上与本地账号独立。
+管理员和普通用户均使用 D1 users 表登录。会话保存于 Cloudflare D1，24 小时有效，退出后立即失效。每个 IP 每分钟最多尝试 10 次。线上与本地账号独立。
 
 ## 导出分辨率
 
@@ -39,6 +39,6 @@ GET /api/health 仅检查配置。业务接口使用登录会话。POST /api/vid
 
 ## 线上数据库
 
-在 Cloudflare 的 D1 控制台打开 framelab-production。users 保存注册账号及生成权限，tasks 保存任务归属，sessions 和 limits 的 expires 使用毫秒时间戳。管理员密码仍由 Worker Secret 管理。本地服务只使用 SQLite。
+在 Cloudflare 的 D1 控制台打开 framelab-production。users 保存注册账号及生成权限，tasks 保存任务归属，sessions 和 limits 的 expires 使用毫秒时间戳。role 为 admin 或 user，公开注册固定为 user。首次迁移用 STUDIO_PASSWORD 生成管理员的加盐哈希，迁移标记为 2。完成后不再使用该密钥登录，更改密钥不会重置密码。本地服务只使用 SQLite。
 
 新库部署前运行 npx wrangler d1 execute framelab-production --remote --file schema.sql。首次访问 studio 对象时，Worker 在 D1 事务中导入原账号、任务归属、有效会话及限流数据，核对行数后写入 migration。后续请求只读写 D1。请勿删除迁移标记或回退到旧版写入逻辑，旧存储不会同步新数据。
