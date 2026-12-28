@@ -57,6 +57,14 @@ body:has(.preview[open]){overflow:hidden}
 #prompt{width:100%;resize:vertical}
 .screen.landscape{aspect-ratio:16/9;width:100%}
 .video-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;padding:12px;overflow:auto}
+#empty b{display:grid;place-items:center;width:44px;height:44px;line-height:1}
+#empty.loading b{font-size:0;border:3px solid #c3fa7533;border-top-color:#c3fa75;border-right-color:#c3fa75;border-radius:50%;animation:preview-spin .9s linear infinite}
+@keyframes preview-spin{to{transform:rotate(360deg)}}
+#empty p{margin:14px 0 0}
+#empty small{overflow-wrap:anywhere;min-width:0}
+#status:empty{display:none}
+#save{margin-left:auto}
 </style>
 <header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">正在连接…</span></header>
 <dialog id="preview" class="preview" aria-label="图片预览"><img alt="" draggable="false"><p></p><button type="button" aria-label="关闭预览">×</button></dialog>
@@ -105,6 +113,6 @@ body:has(.preview[open]){overflow:hidden}
 <p>点击生成将向 ToAPIs 上传所选素材和提示词，按实际调用计费。</p>
 <button id="go">✦　生成视频</button>
 </form>
-<section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
+<section><h2>成片预览</h2><div class="screen"><div id="empty"><b aria-hidden="true">▷</b><p id="previewProgress" role="status">生成后可在这里播放成片</p><small id="previewTask"></small></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载 720p</a></div>
-</section></div></div></main><script src="app.js?v=k26"></script></html>
+</section></div></div></main><script src="app.js?v=k27"></script></html>
