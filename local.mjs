@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
-import {studio} from './worker.ts'
+import {studio,library} from './worker.ts'
 
 const derive=promisify(scrypt)
 const random=()=>randomBytes(32).toString('hex')
@@ -23,6 +23,8 @@ for(const table of ['account','members']){
 if(!db.prepare('PRAGMA table_info(account)').all().some(c=>c.name==='enabled'))
   db.exec('ALTER TABLE account ADD COLUMN enabled INTEGER DEFAULT 1')
 db.exec("CREATE TEMP VIEW accounts AS SELECT name,role,enabled FROM account UNION ALL SELECT name,role,enabled FROM members")
+db.exec(`CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY NOT NULL,library TEXT NOT NULL CHECK(library IN ('portraits','wigs','scenes')),name TEXT NOT NULL,mime TEXT NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL,data BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS assets_library ON assets(library, created);`)
 const account=()=>db.prepare('SELECT * FROM account').get()
 const env={TOAPIS_API_KEY:process.env.TOAPIS_API_KEY}
 const port=Number(process.env.PORT || 8788)
@@ -144,6 +146,29 @@ createServer(async(req,res)=>{
       const tasks=admin?db.prepare('SELECT id,name AS owner FROM owners ORDER BY rowid DESC LIMIT 100').all():
         db.prepare('SELECT id,name AS owner FROM owners WHERE name=? ORDER BY rowid DESC LIMIT 100').all(name)
       return send(200,{tasks})
+    }
+    if(path==='/api/assets' || path.startsWith('/api/assets/')){
+      if(!['GET','POST'].includes(req.method)) return send(405,{message:'请求方法错误'})
+      const headers=new Headers()
+      for(const key of ['content-type','content-length']) if(req.headers[key]) headers.set(key,req.headers[key])
+      const response=await library(new Request(origin+req.url,{
+        method:req.method,headers,body:req.method==='POST'?Readable.toWeb(req):undefined,duplex:'half'
+      }),new Headers(),{name,admin},{
+        list:kind=>db.prepare('SELECT id,library,name,mime,owner,created FROM assets WHERE library=? ORDER BY created DESC').all(kind),
+        get:id=>{
+          const row=db.prepare('SELECT mime,data FROM assets WHERE id=?').get(id)
+          return row?{mime:row.mime,data:row.data instanceof Uint8Array?row.data:new Uint8Array(row.data)}:null
+        },
+        save:row=>{
+          const bytes=Uint8Array.from(atob(row.data),c=>c.charCodeAt(0))
+          db.prepare('INSERT INTO assets(id,library,name,mime,owner,created,data) VALUES(?,?,?,?,?,?,?)').run(row.id,row.library,row.name,row.mime,row.owner,row.created,bytes)
+        },
+        remove:(id,actor)=>!!db.prepare('DELETE FROM assets WHERE id=? AND (?=1 OR owner=?)').run(id,actor.admin?1:0,actor.name).changes
+      })
+      res.writeHead(response.status,Object.fromEntries(response.headers))
+      if(response.body) Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res)
+      else res.end()
+      return
     }
     if(files.has(path)){
       res.setHeader('Content-Type',path==='/'?'text/html; charset=utf-8':'text/javascript')

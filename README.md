@@ -2,6 +2,10 @@
 
 https://test.fengsy.cyou 通过 GitHub Pages 托管。后端 https://test-api.fengsy.cyou 使用 Cloudflare Workers 和 ToAPIs Kling 4.0 Flash / Muse Video 2。
 
+## 资源库
+
+工作台「资源库」包含人像库、假发库和场景库。登录后可上传 JPG 或 PNG，单张不超过 1.5 MB，每个子库最多 80 张。图片保存在服务器，登录用户可共同查看；上传者或管理员可以删除。场景库仍保留原有场景提示词。
+
 ## 使用
 
 默认 Kling 支持纯文本、最多十张 JPG/PNG 和一段 MP4/MOV 参考视频。素材合计最多 25 MB。通过 @image_1、@video_1 引用素材。输出 720p、3–20 秒。可保留视频原声，不支持单独上传音频。提交会将素材上传至 ToAPIs 并按平台规则计费，请及时下载成片。

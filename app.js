@@ -399,34 +399,146 @@ async function convertMedia(file,compact=false,muse=false) {
   } finally { input.dispose() }
 }
 
+const libraryNames={portraits:'人像库',wigs:'假发库',scenes:'场景库'}
+let currentLibrary='portraits'
+const assetUrls=[]
+function libraryRoute(hash=location.hash.slice(1)){
+  if(hash==='resources') return 'portraits'
+  return libraryNames[hash]?hash:''
+}
+async function assetBlob(id){
+  const response=await fetch(base+'/assets/'+encodeURIComponent(id),{credentials:'include'})
+  if(response.status===401) signIn()
+  if(!response.ok) throw Error('图片读取失败')
+  return response.blob()
+}
+async function showLibrary(kind){
+  if(currentLibrary!==kind) el('assetNote').textContent=''
+  currentLibrary=kind
+  const tabs=[...document.querySelectorAll('.tabs a')]
+  for(const tab of tabs){
+    if(tab.hash==='#'+kind) tab.setAttribute('aria-current','page')
+    else tab.removeAttribute('aria-current')
+  }
+  document.querySelector('#resources .library').hidden=kind!=='scenes'
+  const gallery=el('assets'), note=el('assetNote')
+  for(const url of assetUrls) URL.revokeObjectURL(url)
+  assetUrls.length=0
+  gallery.replaceChildren()
+  const hint=document.createElement('p')
+  hint.textContent='正在读取'+libraryNames[kind]+'…'
+  gallery.append(hint)
+  try{
+    const {assets}=await request(base+'/assets?library='+encodeURIComponent(kind))
+    gallery.replaceChildren()
+    if(!assets.length){
+      const empty=document.createElement('p')
+      empty.textContent='暂无图片，点击上方上传到'+libraryNames[kind]+'。'
+      gallery.append(empty)
+    }
+    for(const asset of assets){
+      const card=document.createElement('figure')
+      card.innerHTML='<img alt=""><figcaption><small></small><div class="controls"><button type="button">用于生成</button><button type="button">删除</button></div></figcaption>'
+      const img=card.querySelector('img'), label=card.querySelector('small')
+      const [use,remove]=card.querySelectorAll('button')
+      label.textContent=asset.name
+      img.alt=asset.name
+      gallery.append(card)
+      assetBlob(asset.id).then(blob=>{
+        const url=URL.createObjectURL(blob)
+        assetUrls.push(url)
+        img.src=url
+      }).catch(()=>{label.textContent=asset.name+' · 读取失败'})
+      use.onclick=async()=>{
+        use.disabled=true
+        try{
+          const blob=await assetBlob(asset.id)
+          addImages([new File([blob],asset.name,{type:asset.mime||blob.type})])
+          libraryNav('#generate')
+        }catch(e){note.textContent=e.message}
+        finally{use.disabled=false}
+      }
+      remove.onclick=async()=>{
+        if(!confirm('从'+libraryNames[kind]+'删除「'+asset.name+'」？')) return
+        remove.disabled=true
+        try{
+          await request(base+'/assets/'+encodeURIComponent(asset.id)+'/delete',{method:'POST'})
+          note.textContent='已删除 '+asset.name
+          await showLibrary(kind)
+        }catch(e){note.textContent=e.message;remove.disabled=false}
+      }
+    }
+  }catch(e){
+    gallery.replaceChildren()
+    const fail=document.createElement('p')
+    fail.textContent=e.message
+    gallery.append(fail)
+  }
+}
+async function uploadLibrary(list){
+  const note=el('assetNote')
+  const files=[...list]
+  if(!files.length) return
+  for(const [index,file] of files.entries()){
+    if(!/^image\/(jpeg|png)$/.test(file.type)){
+      note.textContent='已跳过不支持的图片格式'
+      continue
+    }
+    if(file.size>1500000){
+      note.textContent=file.name+' 超过 1.5 MB'
+      continue
+    }
+    note.textContent='正在上传 '+file.name+' · '+(index+1)+'/'+files.length
+    const form=new FormData()
+    form.append('library',currentLibrary)
+    form.append('file',file,file.name)
+    try{await request(base+'/assets',{method:'POST',body:form})}
+    catch(e){note.textContent=e.message;return}
+  }
+  note.textContent='已上传到'+libraryNames[currentLibrary]
+  await showLibrary(currentLibrary)
+}
+let libraryNav=hash=>{location.hash=hash}
 function setupNavigation(session){
   const refreshAccounts=session.admin?addManagement(session.name):null
   document.querySelector('nav a[href="#accounts"]').hidden=!session.admin
   const links=[...document.querySelectorAll('nav a:not([hidden])')]
+  const tabs=[...document.querySelectorAll('.tabs a')]
   function display(){
-    const page=links.find(a=>a.hash===location.hash)?.hash.slice(1)||'generate'
+    const library=libraryRoute()
+    const hash=location.hash.slice(1)
+    const page=library?'resources':links.find(a=>a.hash==='#'+hash)?.hash.slice(1)||'generate'
+    el('resources').hidden=page!=='resources'
+    el('generate').hidden=page!=='generate'
+    el('tasks').hidden=page!=='tasks'
+    el('accounts').hidden=page!=='accounts'
     for(const a of links){
-      const id=a.hash.slice(1)
-      el(id).hidden=id!==page
-      if(id===page) a.setAttribute('aria-current','page')
+      const current=library?a.hash==='#portraits':a.hash==='#'+page
+      if(current) a.setAttribute('aria-current','page')
       else a.removeAttribute('aria-current')
     }
     document.querySelectorAll('main video').forEach(v=>v.pause())
     if(page==='accounts') refreshAccounts()
     if(page==='tasks') loadTasks()
+    if(library) showLibrary(library)
   }
   function navigate(hash){
     if(location.hash!==hash) window.history.pushState(null,'',hash)
     display()
     window.scrollTo(0,0)
   }
-  for(const link of links) link.onclick=e=>{
+  libraryNav=navigate
+  for(const link of [...links,...tabs]) link.onclick=e=>{
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return
     e.preventDefault()
     navigate(link.hash)
   }
   window.addEventListener('popstate',display)
   el('refreshTasks').onclick=loadTasks
+  el('assetPick').onclick=()=>el('assetFile').click()
+  el('assetFile').onchange=e=>{uploadLibrary(e.target.files);e.target.value=''}
+  el('assetPick').ondragover=e=>e.preventDefault()
+  el('assetPick').ondrop=e=>{e.preventDefault();uploadLibrary(e.dataTransfer.files)}
   display()
   for(const [title,prompt] of [
     ['海边日落','镜头贴近潮水缓缓前行，夕阳在湿沙上铺开橙色倒影，远处海鸟掠过浪尖。'],
@@ -446,7 +558,7 @@ function setupNavigation(session){
       field.dispatchEvent(new Event('input'))
       navigate('#generate')
     }
-    document.querySelector('.library').append(card)
+    document.querySelector('#resources .library').append(card)
   }
 }
 async function loadTasks(){

@@ -4,6 +4,88 @@ const museModel = "muse-video-2"
 const endpoint = "https://api.toapis.cn/v1/"
 const videos = "videos/generations"
 const validId = /^[A-Za-z0-9_-]{1,120}$/
+const libraryIds = /^[a-f0-9-]{36}$/
+const libraryKinds = new Set(["portraits","wigs","scenes"])
+const maxAssetBytes = 1500000
+const maxLibraryAssets = 80
+
+function bytesOf(data:any){
+  if(data instanceof Uint8Array) return data
+  if(data instanceof ArrayBuffer) return new Uint8Array(data)
+  if(ArrayBuffer.isView(data)) return new Uint8Array(data.buffer,data.byteOffset,data.byteLength)
+  if(Array.isArray(data)) return Uint8Array.from(data)
+  throw Error("图片数据无效")
+}
+function toBase64(data:any){
+  const bytes=bytesOf(data)
+  let binary=""
+  for(let i=0;i<bytes.length;i+=0x8000) binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000))
+  return btoa(binary)
+}
+function fromBase64(text:string){
+  const binary=atob(text)
+  const bytes=new Uint8Array(binary.length)
+  for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i)
+  return bytes
+}
+function imageMime(bytes:Uint8Array){
+  if(bytes.length>3 && bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff) return "image/jpeg"
+  if(bytes.length>8 && bytes[0]===0x89 && bytes[1]===0x50 && bytes[2]===0x4e && bytes[3]===0x47) return "image/png"
+  return ""
+}
+
+export async function library(req:Request,headers:Headers,actor:{name:string,admin:boolean},store:{
+  list:(kind:string)=>Promise<any[]>,
+  get:(id:string)=>Promise<{mime:string,data:Uint8Array}|null>,
+  save:(row:any)=>Promise<void>,
+  remove:(id:string,actor:{name:string,admin:boolean})=>Promise<boolean>
+}){
+  const url=new URL(req.url)
+  const path=url.pathname
+  const json=(status:number,data:object)=>Response.json(data,{status,headers})
+  const error=(status:number,message:string)=>json(status,{message})
+  if(path==="/api/assets" && req.method==="GET"){
+    const kind=url.searchParams.get("library")||""
+    if(!libraryKinds.has(kind)) return error(400,"资源库无效")
+    return json(200,{assets:await store.list(kind)})
+  }
+  const item=/^\/api\/assets\/([a-f0-9-]{36})(\/delete)?$/.exec(path)
+  if(item && req.method==="GET" && !item[2]){
+    const row=await store.get(item[1])
+    if(!row) return error(404,"图片不存在")
+    const out=new Headers(headers)
+    out.set("Content-Type",row.mime)
+    return new Response(row.data,{headers:out})
+  }
+  if(item && item[2] && req.method==="POST"){
+    if(!await store.remove(item[1],actor)) return error(404,"图片不存在或无权删除")
+    return json(200,{ok:true})
+  }
+  if(path==="/api/assets" && req.method==="POST"){
+    const size=Number(req.headers.get("Content-Length"))
+    if(!size || size>1600000) return error(413,"单张图片请控制在 1.5 MB 内")
+    if(!req.headers.get("Content-Type")?.startsWith("multipart/form-data")) return error(400,"需要表单")
+    const form=await req.formData().catch(()=>null)
+    if(!form) return error(400,"无法解析上传表单")
+    const kind=String(form.get("library")||"")
+    const file=form.get("file")
+    if(!libraryKinds.has(kind)) return error(400,"资源库无效")
+    if(!(file instanceof File) || !file.size) return error(400,"请选择图片")
+    if(file.size>maxAssetBytes) return error(413,"单张图片请控制在 1.5 MB 内")
+    if(!/^image\/(jpeg|png)$/.test(file.type)) return error(400,"仅支持 JPG 或 PNG")
+    const bytes=new Uint8Array(await file.arrayBuffer())
+    const mime=imageMime(bytes)
+    if(!mime) return error(400,"图片内容无效")
+    if((await store.list(kind)).length>=maxLibraryAssets) return error(409,"该资源库最多保存 80 张图片")
+    const id=crypto.randomUUID()
+    const name=(file.name||"未命名").replace(/[\\/]/g,"").slice(0,80)||"未命名"
+    await store.save({id,library:kind,name,mime,owner:actor.name,created:Date.now(),data:toBase64(bytes)})
+    return json(200,{id,library:kind,name,mime,owner:actor.name})
+  }
+  if(!libraryIds.test(path.slice("/api/assets/".length).replace(/\/delete$/,"")) && path!=="/api/assets")
+    return error(404,"路径不存在")
+  return error(405,"请求方法错误")
+}
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -97,6 +179,16 @@ export default {
     }
     if(path==="/api/tasks" && req.method==="GET")
       return json(200,{tasks:await storage("tasks",name,admin)})
+    if(path==="/api/assets" || path.startsWith("/api/assets/"))
+      return library(req,headers,{name,admin},{
+        list:kind=>storage("assets",kind),
+        get:async id=>{
+          const row=await storage("asset",id)
+          return row?{mime:row.mime,data:fromBase64(row.data)}:null
+        },
+        save:async row=>{await storage("asset-save",row.id,row)},
+        remove:(id,actor)=>storage("asset-delete",id,actor)
+      })
     if(!enabled) return error(403,"请联系管理员开通生成权限")
     return studio(req,env,headers,async(id,save)=>save?
       storage("save","owner:"+id,name):admin || (await storage("get","owner:"+id))===name)
@@ -216,6 +308,7 @@ export class Access {
     this.db=env.DB
     state.blockConcurrencyWhile(async()=>{
       await this.importLegacy(state)
+      await this.ensureLibrary()
       if(await this.db.prepare("SELECT id FROM migration WHERE id=2").first()) return
       if(!env.STUDIO_PASSWORD) throw Error("缺少首次迁移所需的管理员密钥")
       const salt=crypto.randomUUID()
@@ -253,6 +346,13 @@ export class Access {
         .bind(...Object.values(counts),now,JSON.stringify(counts)))
       await this.db.batch(statements)
   }
+  async ensureLibrary(){
+    if(await this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='assets'").first()) return
+    await this.db.batch([
+      this.db.prepare("CREATE TABLE assets(id TEXT PRIMARY KEY NOT NULL,library TEXT NOT NULL CHECK(library IN ('portraits','wigs','scenes')),name TEXT NOT NULL,mime TEXT NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL,data BLOB NOT NULL)"),
+      this.db.prepare("CREATE INDEX assets_library ON assets(library, created)")
+    ])
+  }
   async fetch(req:Request){
     const {op,key,value}=await req.json() as any
     const now=Date.now()
@@ -285,6 +385,15 @@ export class Access {
       case "valid": return Response.json((await query("SELECT name FROM sessions WHERE token_hash=? AND expires>?",id,now).first())?.name??null)
       case "create": return changed("INSERT INTO sessions SELECT ?,name,? FROM users WHERE name=? AND hash=?",id,now+86400000,value.name,value.hash)
       case "delete": return changed("DELETE FROM sessions WHERE token_hash=?",id)
+      case "assets": return Response.json((await query("SELECT id,library,name,mime,owner,created FROM assets WHERE library=? ORDER BY created DESC",key).all()).results)
+      case "asset":{
+        const row=await query("SELECT mime,data FROM assets WHERE id=?",id).first()
+        return Response.json(row?{mime:row.mime,data:toBase64(row.data)}:null)
+      }
+      case "asset-save": return changed(
+        "INSERT INTO assets(id,library,name,mime,owner,created,data) VALUES(?,?,?,?,?,?,?)",
+        value.id,value.library,value.name,value.mime,value.owner,value.created,fromBase64(value.data).buffer)
+      case "asset-delete": return changed("DELETE FROM assets WHERE id=? AND (?=1 OR owner=?)",id,value.admin?1:0,value.name)
       case "attempt":{
         const result=await this.db.batch([
           query("DELETE FROM sessions WHERE expires<=?",now),

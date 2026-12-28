@@ -10,7 +10,7 @@ const DB={
     const stmt=()=>sqlite.prepare(sql)
     let args=[]
     return {
-      bind(...values){args=values;return this},
+      bind(...values){args=values.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);return this},
       first:()=>stmt().get(...args)??null,
       all:()=>({results:stmt().all(...args)}),
       run:()=>({meta:stmt().run(...args)})
@@ -40,8 +40,10 @@ await ready
 assert.deepEqual(JSON.parse(sqlite.prepare('SELECT counts FROM migration').get().counts),{users:1,tasks:1,sessions:1,limits:0})
 assert.equal(sqlite.prepare('SELECT name FROM sessions').get().name,'旧用户')
 delete env.STUDIO_PASSWORD
+sqlite.exec("DROP TABLE IF EXISTS assets")
 const access=new Access(state,{DB})
 await ready
+assert.equal(sqlite.prepare("SELECT name FROM sqlite_master WHERE name='assets'").get().name,"assets")
 
 env.ACCESS={idFromName:n=>n,get:()=>({fetch:(url,init)=>access.fetch(new Request(url,init))})}
 let cookie=''
@@ -77,6 +79,24 @@ const auth=await run("login","POST",200,JSON.stringify({name:'admin',password:'l
 cookie=auth.headers.get('set-cookie').split(';')[0]
 await run('session','GET',200)
 await run('invites','GET',404)
+await run('assets?library=portraits','GET',200)
+await run('assets?library=unknown','GET',400)
+const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0))
+const portrait=new FormData()
+portrait.set('library','portraits')
+portrait.set('file',new File([png],'face.png',{type:'image/png'}))
+const saved=await (await run('assets','POST',200,portrait)).json()
+assert.equal(saved.library,'portraits')
+assert.equal(saved.name,'face.png')
+assert.equal((await (await run('assets?library=portraits','GET',200)).json()).assets[0].id,saved.id)
+assert.equal((await (await run('assets?library=wigs','GET',200)).json()).assets.length,0)
+const picture=await run('assets/'+saved.id,'GET',200)
+assert.equal(picture.headers.get('content-type'),'image/png')
+assert.deepEqual(new Uint8Array(await picture.arrayBuffer()),png)
+const fake=new FormData()
+fake.set('library','wigs')
+fake.set('file',new File(['not-image'],'wig.png',{type:'image/png'}))
+await run('assets','POST',400,fake)
 const form=new FormData()
 form.set("prompt","镜头向前")
 form.set("duration","30")
@@ -130,6 +150,13 @@ await run('register','POST',409,data)
 assert.equal((await (await run('session','GET',200,null,member)).json()).role,'user')
 await run('users','GET',403,null,member)
 await run('videos','POST',403,null,member)
+assert.equal((await (await run('assets?library=portraits','GET',200,null,member)).json()).assets[0].name,'face.png')
+await run('assets/'+saved.id+'/delete','POST',404,null,member)
+const wig=new FormData()
+wig.set('library','wigs')
+wig.set('file',new File([png],'wig.png',{type:'image/png'}))
+const wigSaved=await (await run('assets','POST',200,wig,member)).json()
+await run('assets/'+wigSaved.id+'/delete','POST',200,null,member)
 await run('login','POST',200,data)
 cookie=(await run('login','POST',200,JSON.stringify({name:'admin',password:'local'}))).headers.get('set-cookie').split(';')[0]
 assert.deepEqual(await (await run('users','GET',200)).json(),{users:[{name:'admin',role:'admin',enabled:true},{name:'新用户',role:'user',enabled:false},{name:'旧用户',role:'user',enabled:true}]})
@@ -156,3 +183,4 @@ await run('login','POST',401,data)
 await run('login','POST',200,JSON.stringify({name:'新用户',password:'replacement'}))
 await change('admin',{password:'replacement'})
 await run('session','GET',401)
+await run('assets/'+saved.id+'/delete','POST',401)
