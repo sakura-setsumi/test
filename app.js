@@ -122,7 +122,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()
 function signIn(){location.replace(localMode?'/':'/login.html')}
 const el = id => document.getElementById(id)
 const report = text => el('status').textContent = text
-const salonPrompt = '采用真实自然的生活纪实类短视频风格，全程在假发门店@image_3内拍摄。严格还原门店布局、灯光和陈设。男性发型师@image_1保持参考图片中的五官、服装和体型。一位70岁左右、穿着米白色上衣的女性顾客坐在理发椅上。开场用双人中景同时拍到发型师和顾客。试戴和整理假发时，发型师必须始终在镜头内，清晰展示他的正脸或侧脸、上半身和双手动作，不能只拍到手。展示发型效果和顾客微笑时，发型师仍在顾客身旁入镜。发型师为顾客试戴并整理假发@image_2，仅参考假发的发型、长度、颜色和纹理，不保留展示用模特头。依次展示试戴、整理、侧面效果、正面效果及顾客满意微笑的过程。画面配有“70+阿姐去北京 挑战35岁发型”的彩色花字标题。全程保持人物身份、发型和环境一致，动作自然连贯，背景清晰真实，不虚化，不切换室外场景。'
+const salonPrompt = '采用真实自然的生活纪实类短视频风格，全程在假发门店@image_3内拍摄。严格还原门店布局、灯光和陈设。男性发型师@image_1保持参考图片中的五官、服装和体型。一位70岁左右的女性顾客坐在理发椅上。发型师为顾客试戴并整理假发@image_2，仅参考假发的发型、长度、颜色和纹理，不保留展示用模特头。依次展示试戴、整理、镜头拉近展示侧面效果、正面效果及顾客满意微笑，并抬手掩面表现出惊喜的过程。画面配有“70+阿姐去北京 挑战35岁发型”的彩色花字标题。全程保持人物身份、发型和环境一致，动作自然连贯，背景清晰真实，不虚化，不切换室外场景。'
 const slots = [
   {kind:'portraits',label:'角色',tag:'@image_1'},
   {kind:'wigs',label:'假发',tag:'@image_2'},
