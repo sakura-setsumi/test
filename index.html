@@ -65,6 +65,36 @@ body:has(.preview[open]){overflow:hidden}
 #empty small{overflow-wrap:anywhere;min-width:0}
 #status:empty{display:none}
 #save{margin-left:auto}
+@media(min-width:1041px){
+  body:has(#generate:not([hidden])) :is(header,main){padding-block:clamp(8px,1.3vh,16px)}
+  #generate h2{margin-bottom:10px}
+  #editor label{margin:9px 0 4px}
+  #editor p{margin:8px 0}
+  #go{margin-top:6px}
+  #generate section{padding:16px}
+  #generate .screen:not(.landscape){width:min(100%,38svh,calc((100svh - 225px)*.5625))}
+  #editor:has(#customPrompt:not([hidden])) #prompt{height:clamp(72px,10vh,120px)}
+}
+@media(min-width:1041px) and (max-height:900px){
+  #editor select,#go,body:has(#generate:not([hidden])) header button{padding-block:7px}
+  #materials{margin:5px 0}
+  .material{padding-block:5px}
+  .material img{height:clamp(52px,calc(50vh - 315px),96px);margin-top:4px}
+  .material button:not(.remove){padding-block:4px;margin-top:4px}
+  #editor p{margin:4px 0}
+  #editor label{margin:5px 0 2px}
+}
+@media(min-width:1041px){
+  .video-options{grid-template-columns:1.35fr 1fr 1fr;gap:6px}
+  .video-options>div{min-width:0}
+  .video-options select{padding-inline:4px}
+}
+@media(min-width:1041px) and (max-height:750px){
+  #editor h2,#editor p{margin-block:2px}
+  #editor #prompt{display:block}
+  #editor:has(#customPrompt:not([hidden])) #prompt{height:56px}
+  #editor>small,#editor>p{font-size:12px}
+}
 </style>
 <header><strong><i>◩</i> 帧间　<small>FrameLab</small></strong><span id="connection">正在连接…</span></header>
 <dialog id="preview" class="preview" aria-label="图片预览"><img alt="" draggable="false"><p></p><button type="button" aria-label="关闭预览">×</button></dialog>
@@ -100,15 +130,16 @@ body:has(.preview[open]){overflow:hidden}
 <div class="row">图片素材<small id="count"></small></div>
 <div id="materials"></div>
 <small>每格上传或拖入一张 JPG、PNG 图片 · 短边至少 300px · 合计 ≤ 25 MB</small>
-<label for="scene">场景</label>
+<div class="video-options">
+<div><label for="scene">场景</label>
 <select id="scene"><option value="salon">理发店（内置）</option><option value="custom">自定义</option></select>
+</div>
+<div><label for="ratio">画面比例</label><select id="ratio"><option value="9:16">9:16 竖屏</option><option value="16:9">16:9 横屏</option></select></div>
+<div><label for="times">视频时长</label><select id="times"></select></div>
+</div>
 <div id="customPrompt" hidden>
 <label for="prompt">画面提示词 · 输入 @ 引用图片</label>
 <textarea id="prompt" required disabled maxlength="2000" rows="6" placeholder="描述角色、假发与场景，输入 @ 选择对应图片"></textarea><div id="mentions" hidden></div>
-</div>
-<div class="video-options">
-<div><label for="ratio">画面比例</label><select id="ratio"><option value="9:16">9:16 竖屏</option><option value="16:9">16:9 横屏</option></select></div>
-<div><label for="times">视频时长</label><select id="times"></select></div>
 </div>
 <p>点击生成将向 ToAPIs 上传所选素材和提示词，按实际调用计费。</p>
 <button id="go">✦　生成视频</button>
