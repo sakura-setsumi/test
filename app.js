@@ -122,81 +122,73 @@ window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()
 function signIn(){location.replace(localMode?'/':'/login.html')}
 const el = id => document.getElementById(id)
 const report = text => el('status').textContent = text
-const files = []
-const isMuse=()=>el('model').value==='muse-video-2'
-const maxImages=()=>isMuse()?20:10
+const salonPrompt = '纪实类社会新闻与生活改造类短视频拼接的混合风格，前半段为明亮温馨的室内生活改造场景，后半段为真实街头新闻纪实画面，整体带有醒目的花字标题与字幕，贴合短视频平台的内容呈现形式。\n内容：视频开篇在明亮的室内假发门店@image_3场景中，墙面展示着多款头模假发，一位穿深色西装的男性@image_1正为坐在理发椅上、身着米白色无袖上衣的中老年女性调整佩戴的假发@image_2 ，画面配有“70+阿姐去北京 挑战35岁发型”的彩色花字标题，男性用手拨弄调整假发的位置与造型，随后镜头从侧面、正面不同角度展示佩戴完成后的假发效果，然后女性在座位上露出满意的笑容，抬手掩面表现出惊喜的神态。不要有室外场景，保证背景真实，不要有虚化，确保发型前后一致，行为连贯。质感细节语气语态情绪微表情，发型美化，保证稳定性，减少常识性错误，必须严格按照图片的场景，角色，假发生成，不能自由发挥'
+const slots = [
+  {kind:'portraits',label:'角色',tag:'@image_1'},
+  {kind:'wigs',label:'假发',tag:'@image_2'},
+  {kind:'scenes',label:'场景',tag:'@image_3'}
+]
 function changeModel(){
-  const muse=isMuse()
+  const muse=el('model').value==='muse-video-2'
   const times=el('times')
   const from=muse?4:3, to=muse?30:20
   const duration=Math.max(from,Math.min(to,Number(times.value)||5))
   times.replaceChildren()
   for(let i=from;i<=to;i++) times.add(new Option(i+' 秒',i,false,i===duration))
-  el('soundOption').hidden=muse
-  el('videoHint').textContent='MP4 / MOV · '+(muse?'最长 30 秒':'3–20 秒')+' · 素材合计 ≤ 25 MB'
-  el('modelNote').textContent=muse?'4–30 秒 · 参考视频的输入时长也会计费。@ 引用会自动转换为 Muse 格式。':'3–20 秒 · 支持保留参考视频原声'
-  updateCount()
+  el('modelNote').textContent=muse?'4–30 秒 · 图片引用自动转换为 Muse 格式':'3–20 秒'
 }
 el('model').onchange=changeModel
 changeModel()
-function addImages(list) {
-  for (const file of list) {
-    if (files.length >= maxImages()) return report('最多添加 '+maxImages()+' 张图片')
-    if (!/^image\/(jpeg|png)$/.test(file.type)) {
-      report('已跳过不支持的图片格式')
-      continue
-    }
-    files.push(file)
-    const tile = document.createElement('button')
-    tile.type = 'button'
-    tile.title = '引用 ' + file.name
-    const img = new Image()
-    img.src = URL.createObjectURL(file)
-    img.alt = file.name
-    bindImagePreview(img,()=>insertImage([...el('thumbs').children].indexOf(tile)+1))
-    const close = document.createElement('em')
-    close.textContent = '×'
-    tile.append(img, close, document.createElement("small"))
-    tile.onclick = event => {
-      if(event.target===img) return
-      const index = [...el('thumbs').children].indexOf(tile)+1
-      if(event.target!==close) return insertImage(index)
-      const field = el('prompt')
-      field.value = field.value.replace(/@image_(\d+)/g,(tag,n)=>+n===index?'':+n>index?'@image_'+(n-1):tag)
-      el('mentions').hidden = true
-      URL.revokeObjectURL(img.src)
-      files.splice(files.indexOf(file),1)
-      tile.remove()
-      updateCount()
-    }
-    el('thumbs').append(tile)
-    updateCount()
-  }
+
+function setImage(slot,file){
+  if(file && !/^image\/(jpeg|png)$/.test(file.type)) return report('请使用 JPG 或 PNG 图片')
+  const {img,pick,remove}=slot
+  if(slot.file) URL.revokeObjectURL(img.src)
+  slot.file=file
+  if(file){
+    img.src=URL.createObjectURL(file)
+    img.alt=file.name
+  }else img.removeAttribute('src')
+  img.hidden=remove.hidden=!file
+  pick.textContent=file?'替换图片':'＋ 上传'
+  el('count').textContent=slots.filter(item=>item.file).length+' / 3'
 }
-function updateCount(){
-  el('thumbs').querySelectorAll('small').forEach((label,i)=>label.textContent='@image_'+(i+1))
- el('count').textContent = files.length + ' / '+maxImages() }
-el('pick').onclick = () => el('images').click()
-el('images').onchange = e => { addImages(e.target.files); e.target.value = '' }
-el('pick').ondragover = e => e.preventDefault()
-el('pick').ondrop = e => { e.preventDefault(); addImages(e.dataTransfer.files) }
-for (const [id, input] of [['clip','ref']]) {
-  const button = el(id), picker = el(input), label = button.textContent
-  button.onclick = () => {
-    if (!picker.files.length) return picker.click()
-    picker.value = ''
-    el('mentionVideo').hidden=true
-    field.value=field.value.replace(/@video_1(?!\d)/g,'')
-    el('sound').checked=false
-    menu.hidden=true
-    button.textContent = label
+for(const slot of slots){
+  const tile=document.createElement('div')
+  tile.className='material'
+  tile.innerHTML='<b></b><small></small><input hidden type="file" accept="image/jpeg,image/png"><img hidden><button type="button"></button><button type="button">从库选择</button><button type="button" class="remove" hidden>×</button>'
+  tile.querySelector('b').textContent=slot.label
+  tile.querySelector('small').textContent=slot.tag
+  const input=tile.querySelector('input'),img=tile.querySelector('img')
+  const [pick,browse,remove]=tile.querySelectorAll('button')
+  Object.assign(slot,{img,pick,remove})
+  bindImagePreview(img)
+  pick.setAttribute('aria-label','上传或替换'+slot.label)
+  remove.setAttribute('aria-label','移除'+slot.label)
+  pick.onclick=()=>input.click()
+  browse.onclick=()=>libraryNav('#'+slot.kind)
+  remove.onclick=()=>setImage(slot,null)
+  input.onchange=()=>{
+    if(input.files.length) setImage(slot,input.files[0])
+    input.value=''
   }
-  picker.onchange = () => {
-    el('mentionVideo').hidden=!picker.files.length
-    button.textContent=picker.files.length?'× '+picker.files[0].name:label
+  tile.ondragover=e=>e.preventDefault()
+  tile.ondrop=e=>{
+    e.preventDefault()
+    if(e.dataTransfer.files.length!==1) return report('每个位置请拖入一张图片')
+    setImage(slot,e.dataTransfer.files[0])
   }
-  el('mentionVideo').onclick=()=>insertMention('@video_1')
+  el('materials').append(tile)
+  setImage(slot,null)
 }
+function changeScene(){
+  const custom=el('scene').value==='custom'
+  el('customPrompt').hidden=!custom
+  el('prompt').disabled=!custom
+  el('mentions').hidden=true
+}
+el('scene').onchange=changeScene
+changeScene()
 async function request(url, options) {
   const response = await fetch(url,{...options,credentials:'include'})
   if(response.status===401) signIn()
@@ -234,35 +226,29 @@ function sendFile(file,kind,label) {
 el('editor').onsubmit = async event => {
   event.preventDefault()
 
-  const prompt = el('prompt').value.trim()
-  if([...prompt.matchAll(/@image_(\d+)/g)].some(m=>+m[1]<1 || +m[1]>files.length)) return report('提示词引用了不存在的图片')
-  if (!prompt) return report('请填写画面提示词')
+  const prompt=el('scene').value==='custom'?el('prompt').value.trim():salonPrompt
+  if(!prompt) return report('请填写画面提示词')
+  if(/@video_\d+/i.test(prompt) || [...prompt.matchAll(/@image_\d+/g)].some(([tag])=>!slots.some(slot=>slot.tag===tag)))
+    return report('请使用 @image_1、@image_2 或 @image_3 引用图片')
+  const missing=slots.filter(slot=>!slot.file)
+  if(missing.length) return report('请添加'+missing.map(slot=>slot.label).join('、')+'图片')
+  const selected=slots.map(slot=>slot.file)
+  if(selected.reduce((n,f)=>n+f.size,0)>25000000) return report('素材合计不能超过 25 MB')
   if(!ready) await checkService()
   if(!ready) return report('服务暂不可用，未提交素材')
-  const video = el('ref').files[0]
-  if([...prompt.matchAll(/@video_(\d+)/g)].some(m=>!video || m[1]!=='1')) return report('请先添加参考视频并使用 @video_1')
-  if(files.reduce((n,f)=>n+f.size,video?.size||0)>25000000) return report('素材合计不能超过 25 MB')
-  const compact=video && video.size>3000000 && el('compact').checked
-  const muse=isMuse()
-  if(files.length>maxImages()) return report('当前模型最多支持 '+maxImages()+' 张图片，请移除多余图片')
   const duration = el('times').value
   if(!confirm('确认使用 '+el('model').selectedOptions[0].text+' 提交 '+duration+' 秒的付费生成任务？')) return
   const form = new FormData()
-  const selected=[...files]
   form.append('model',el('model').value)
-  if(!muse) form.append('sound',el('sound').checked)
   form.append('prompt',prompt)
   form.append('duration',duration)
   el('go').disabled = true
   let phase='上传素材'
   let job
   try {
-    const clip=video?await convertMedia(video,compact,muse):null
-    if(clip && clip.size>25000000) throw Error("调整尺寸后超过 25 MB")
     for(const [i,file] of selected.entries()) {
       form.append('imageUrl',await sendFile(file,'images','图片 '+(i+1)+'/'+selected.length))
     }
-    if(clip) form.append('videoUrl',await sendFile(clip,'videos','参考视频'))
     phase='创建任务'
     report('素材已就绪，正在创建任务…')
     job = await request(api,{method:'POST',body:form})
@@ -320,7 +306,6 @@ el('editor').onsubmit = async event => {
 
 const field = el('prompt')
 const menu = el('mentions')
-function insertImage(index) { insertMention('@image_'+index) }
 function insertMention(tag) {
   const end = field.selectionEnd
   const start = field.selectionStart
@@ -333,25 +318,13 @@ function showMentions() {
   menu.hidden = !field.value.slice(0,field.selectionStart).endsWith('@')
   if(menu.hidden) return
   menu.replaceChildren()
-  const clip=el('ref').files[0]
-  if(!files.length && !clip) menu.textContent = '请先添加图片或参考视频'
-  if(clip) {
+  for(const slot of slots){
     const button=document.createElement('button')
     button.type='button'
-    button.title=clip.name
-    button.textContent='▶ @video_1'
-    button.onclick=()=>insertMention('@video_1')
+    button.textContent=slot.label+' '+slot.tag
+    button.onclick=()=>insertMention(slot.tag)
     menu.append(button)
   }
-  el('thumbs').querySelectorAll('img').forEach((img,i)=>{
-    const button = document.createElement('button')
-    button.type = 'button'
-    const thumb=img.cloneNode()
-    bindImagePreview(thumb,()=>insertImage(i+1))
-    button.append(thumb, '@image_'+(i+1))
-    button.onclick = e=>{if(e.target!==thumb) insertImage(i+1)}
-    menu.append(button)
-  })
 }
 field.oninput = field.onclick = showMentions
 field.onkeydown = e=>{
@@ -422,18 +395,10 @@ function closePreview(){
   const dialog=el('preview')
   if(dialog?.open) dialog.close()
 }
-function bindImagePreview(img,select){
+function bindImagePreview(img){
   img.draggable=false
-  img.title=select?'单击引用，双击放大':'双击放大'
-  let timer
-  if(select) img.onclick=()=>{
-    clearTimeout(timer)
-    timer=setTimeout(()=>{if(img.isConnected) select()},350)
-  }
-  img.ondblclick=()=>{
-    clearTimeout(timer)
-    openPreview(img.src,img.alt)
-  }
+  img.title='双击放大'
+  img.ondblclick=()=>openPreview(img.src,img.alt)
 }
 function openPreview(src,name){
   if(!src) return
@@ -528,7 +493,7 @@ async function showLibrary(kind){
         use.disabled=true
         try{
           const blob=await assetBlob(asset.id)
-          addImages([new File([blob],asset.name,{type:asset.mime||blob.type})])
+          setImage(slots.find(slot=>slot.kind===kind),new File([blob],asset.name,{type:asset.mime||blob.type}))
           libraryNav('#generate')
         }catch(e){note.textContent=e.message}
         finally{use.disabled=false}
@@ -656,25 +621,10 @@ function setupNavigation(session){
   el('assetPick').ondragover=e=>e.preventDefault()
   el('assetPick').ondrop=e=>{e.preventDefault();uploadLibrary(e.dataTransfer.files)}
   display()
-  for(const [title,prompt] of [
-    ['海边日落','镜头贴近潮水缓缓前行，夕阳在湿沙上铺开橙色倒影，远处海鸟掠过浪尖。'],
-    ['雨夜街角','夜雨中的街角，镜头沿着霓虹灯倒影向上抬起，透明雨伞从画面前方经过，车灯化成柔和光斑。'],
-    ['山间晨雾','航拍镜头越过松林，云雾从山谷升起，第一束晨光照亮远处山脊。'],
-    ['咖啡时光','特写咖啡缓缓落入白瓷杯，蒸汽在窗边的逆光中升起，焦点转向桌上的书页。'],
-    ['产品展示','深灰背景，产品在圆形展台上缓慢旋转，一道柔光扫过边缘，镜头推近展示材质细节。'],
-    ['微缩城市','移轴摄影俯瞰微缩街区，彩色电车驶过路口，路旁小树随风摇动，镜头平稳跟随。']
-  ]){
-    const card=document.createElement('button')
-    card.innerHTML='<strong></strong><p></p><b>使用场景 →</b>'
-    card.firstChild.textContent=title
-    card.querySelector('p').textContent=prompt
-    card.onclick=()=>{
-      if(field.value.trim() && field.value!==prompt && !confirm('用这个场景替换当前提示词？')) return
-      field.value=prompt
-      field.dispatchEvent(new Event('input'))
-      navigate('#generate')
-    }
-    document.querySelector('#resources .library').append(card)
+  el('useSalon').onclick=()=>{
+    el('scene').value='salon'
+    changeScene()
+    navigate('#generate')
   }
 }
 async function loadTasks(){
