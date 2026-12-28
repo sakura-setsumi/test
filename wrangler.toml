@@ -13,3 +13,8 @@ class_name = "Access"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Access"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "framelab-production"
+database_id = "79016c30-e09b-49d6-83b9-a580df2ed8d8"

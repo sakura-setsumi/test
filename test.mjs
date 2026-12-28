@@ -1,8 +1,45 @@
 import worker,{Access} from "./worker.ts"
 import assert from "node:assert/strict"
 const env={TOAPIS_API_KEY:"mock",STUDIO_PASSWORD:"local"}
-const records=new Map()
-const access=new Access({storage:{get:k=>records.get(k),put:(k,v)=>records.set(k,v),delete:k=>records.delete(k),getAlarm:()=>1,list:({prefix})=>new Map([...records].filter(([k])=>k.startsWith(prefix)))}})
+import {DatabaseSync} from 'node:sqlite'
+import {readFileSync} from 'node:fs'
+const sqlite=new DatabaseSync(':memory:')
+sqlite.exec(readFileSync('schema.sql','utf8'))
+const DB={
+  prepare(sql){
+    const stmt=sqlite.prepare(sql)
+    let args=[]
+    return {
+      bind(...values){args=values;return this},
+      first:()=>stmt.get(...args)??null,
+      all:()=>({results:stmt.all(...args)}),
+      run:()=>({meta:stmt.run(...args)})
+    }
+  },
+  batch(items){
+    sqlite.exec('BEGIN')
+    try{
+      const results=items.map(item=>item.run())
+      sqlite.exec('COMMIT')
+      return results
+    }catch(e){sqlite.exec('ROLLBACK');throw e}
+  }
+}
+const records=new Map([
+  ['user:旧用户',{salt:'salt',hash:'hash',enabled:true}],
+  ['owner:previous','旧用户'],
+  ['session:expired',{expires:1}],
+  ['session:live',{name:'旧用户',expires:Date.now()+60000}]
+])
+let ready
+const state={blockConcurrencyWhile:fn=>{ready=fn()},storage:{list:({prefix})=>new Map([...records].filter(([k])=>k.startsWith(prefix)))}}
+new Access(state,{DB})
+await ready
+assert.deepEqual(JSON.parse(sqlite.prepare('SELECT counts FROM migration').get().counts),{users:1,tasks:1,sessions:1,limits:0})
+assert.equal(sqlite.prepare('SELECT name FROM sessions').get().name,'旧用户')
+const access=new Access(state,{DB})
+await ready
+
 env.ACCESS={idFromName:n=>n,get:()=>({fetch:(url,init)=>access.fetch(new Request(url,init))})}
 let cookie=''
 async function run(path,method,status,body,session=cookie){
@@ -91,7 +128,7 @@ await run('users','GET',403,null,member)
 await run('videos','POST',403,null,member)
 await run('login','POST',200,data)
 cookie=(await run('login','POST',200,JSON.stringify({name:'admin',password:'local'}))).headers.get('set-cookie').split(';')[0]
-assert.deepEqual(await (await run('users','GET',200)).json(),{users:[{name:'新用户',enabled:false}]})
+assert.deepEqual(await (await run('users','GET',200)).json(),{users:[{name:'新用户',enabled:false},{name:'旧用户',enabled:true}]})
 await run('users','POST',200,JSON.stringify({name:'新用户',enabled:true}))
 await run('videos/abc','GET',403,null,member)
 await run('videos','POST',202,form,member)

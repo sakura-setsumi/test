@@ -198,41 +198,67 @@ export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:
       return e instanceof Response ? e : error(502,stage+"连接异常"+(stage==="创建任务"?"，请先核对任务日志，避免重复计费":"，请稍后重试"))
     }
 }
+// Only the studio object receives storage requests. Hold its input gate during cutover.
 export class Access {
-  store:any
-  constructor(state:any) { this.store=state.storage }
-  async fetch(req:Request) {
+  db:any
+  constructor(state:any,env:any) {
+    this.db=env.DB
+    state.blockConcurrencyWhile(async()=>{
+      if(await this.db.prepare("SELECT id FROM migration WHERE id=1").first()) return
+      const now=Date.now()
+      const statements:any[]=[]
+      const counts:Record<string,number>={users:0,sessions:0,tasks:0,limits:0}
+      const add=(table:string,...args:any[])=>{
+        counts[table]++
+        statements.push(this.db.prepare("INSERT INTO "+table+" VALUES("+args.map(()=>"?").join(",")+")").bind(...args))
+      }
+      for(const prefix of ["user:","session:","owner:","limit:"]){
+        for(const [key,v] of await state.storage.list({prefix})){
+          const id=key.slice(prefix.length)
+          if(prefix==="user:") add("users",id,v.salt,v.hash,Number(!!v.enabled))
+          if(prefix==="owner:") add("tasks",id,v)
+          if(prefix==="session:" && v.expires>now) add("sessions",id,v.name||"admin",v.expires)
+          if(prefix==="limit:" && v.expires>now) add("limits",id,v.count,v.expires)
+        }
+      }
+      // Fail the entire D1 batch if any table has an unexpected row count.
+      const check=Object.keys(counts).map(t=>"(SELECT COUNT(*) FROM "+t+")=?").join(" AND ")
+      statements.push(this.db.prepare("INSERT INTO migration VALUES(1,CASE WHEN "+check+" THEN ? ELSE NULL END,?)")
+        .bind(...Object.values(counts),now,JSON.stringify(counts)))
+      await this.db.batch(statements)
+    })
+  }
+  async fetch(req:Request){
     const {op,key,value}=await req.json() as any
     const now=Date.now()
-    if(op==="delete") return Response.json(await this.store.delete(key))
-    if(op==="list") return Response.json(Array.from((await this.store.list({prefix:key})).values(),(u:any)=>({name:u.name,enabled:u.enabled})))
-    const entry=await this.store.get(key)
-    if(op==="get") return Response.json(entry??null)
-    if(op==="register" || op==="save" || op==="enable"){
-      if((op==="register" && entry) || (op==="enable" && !entry)) return Response.json(false)
-      await this.store.put(key,op==="enable"?{...entry,enabled:value}:value)
-      return Response.json(true)
-    }
-    if(op==="valid") return Response.json(entry?.expires>now ? entry.name || "admin" : null)
-    if(op==="attempt"){
-      const limit=entry?.expires>now?entry:{count:0,expires:now+60000}
-      if(limit.count>=10) return Response.json(false)
-      limit.count++
-      await this.store.put(key,limit)
-    }else await this.store.put(key,{name:value,expires:now+86400000})
-    if(!await this.store.getAlarm()) await this.store.setAlarm(now+3600000)
-    return Response.json(true)
-  }
-  async alarm(){
-    let remaining=false
-    for(const prefix of ["session:","limit:"]){
-      for(const [key,value] of await this.store.list({prefix})){
-        if(value.expires<=Date.now()) await this.store.delete(key)
-        else remaining=true
+    const id=key.slice(key.indexOf(":")+1)
+    const query=(sql:string,...args:any[])=>this.db.prepare(sql).bind(...args)
+    const changed=async(sql:string,...args:any[])=>Response.json((await query(sql,...args).run()).meta.changes>0)
+    switch(op){
+      case "list": return Response.json((await this.db.prepare("SELECT name,enabled FROM users ORDER BY name").all()).results
+        .map((u:any)=>({...u,enabled:!!u.enabled})))
+      case "get": return Response.json(key.startsWith("user:")?
+        await query("SELECT * FROM users WHERE name=?",id).first():
+        (await query("SELECT owner FROM tasks WHERE id=?",id).first())?.owner??null)
+      case "register": return changed("INSERT INTO users VALUES(?,?,?,0) ON CONFLICT(name) DO NOTHING",id,value.salt,value.hash)
+      case "enable": return changed("UPDATE users SET enabled=? WHERE name=?",Number(value),id)
+      case "save": return changed("INSERT INTO tasks VALUES(?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner",id,value)
+      case "valid": return Response.json((await query("SELECT name FROM sessions WHERE token_hash=? AND expires>?",id,now).first())?.name??null)
+      case "create": return changed("INSERT INTO sessions VALUES(?,?,?)",id,value,now+86400000)
+      case "delete": return changed("DELETE FROM sessions WHERE token_hash=?",id)
+      case "attempt":{
+        const result=await this.db.batch([
+          query("DELETE FROM sessions WHERE expires<=?",now),
+          query("DELETE FROM limits WHERE expires<=?",now),
+          query("INSERT INTO limits VALUES(?,1,?) ON CONFLICT(ip_hash) DO UPDATE SET count=count+1 WHERE count<10",id,now+60000)
+        ])
+        return Response.json(result[2].meta.changes>0)
       }
+      default: return new Response(null,{status:400})
     }
-    if(remaining) await this.store.setAlarm(Date.now()+3600000)
   }
+  // Ignore any remaining alarm scheduled by the previous storage implementation.
+  async alarm(){}
 }
 
 async function digest(code:string) {
