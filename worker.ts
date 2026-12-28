@@ -62,8 +62,8 @@ export async function library(req:Request,headers:Headers,actor:{name:string,adm
     return json(200,{ok:true})
   }
   if(path==="/api/assets" && req.method==="POST"){
-    const size=Number(req.headers.get("Content-Length"))
-    if(!size || size>1600000) return error(413,"单张图片请控制在 1.5 MB 内")
+    const size=Number(req.headers.get("Content-Length")||0)
+    if(size>1600000) return error(413,"单张图片请控制在 1.5 MB 内")
     if(!req.headers.get("Content-Type")?.startsWith("multipart/form-data")) return error(400,"需要表单")
     const form=await req.formData().catch(()=>null)
     if(!form) return error(400,"无法解析上传表单")
@@ -72,14 +72,14 @@ export async function library(req:Request,headers:Headers,actor:{name:string,adm
     if(!libraryKinds.has(kind)) return error(400,"资源库无效")
     if(!(file instanceof File) || !file.size) return error(400,"请选择图片")
     if(file.size>maxAssetBytes) return error(413,"单张图片请控制在 1.5 MB 内")
-    if(!/^image\/(jpeg|png)$/.test(file.type)) return error(400,"仅支持 JPG 或 PNG")
     const bytes=new Uint8Array(await file.arrayBuffer())
     const mime=imageMime(bytes)
-    if(!mime) return error(400,"图片内容无效")
+    if(!mime) return error(400,"仅支持 JPG 或 PNG")
     if((await store.list(kind)).length>=maxLibraryAssets) return error(409,"该资源库最多保存 80 张图片")
     const id=crypto.randomUUID()
     const name=(file.name||"未命名").replace(/[\\/]/g,"").slice(0,80)||"未命名"
-    await store.save({id,library:kind,name,mime,owner:actor.name,created:Date.now(),data:toBase64(bytes)})
+    try{await store.save({id,library:kind,name,mime,owner:actor.name,created:Date.now(),data:toBase64(bytes)})}
+    catch{return error(502,"图片保存失败")}
     return json(200,{id,library:kind,name,mime,owner:actor.name})
   }
   if(!libraryIds.test(path.slice("/api/assets/".length).replace(/\/delete$/,"")) && path!=="/api/assets")
@@ -186,7 +186,7 @@ export default {
           const row=await storage("asset",id)
           return row?{mime:row.mime,data:fromBase64(row.data)}:null
         },
-        save:async row=>{await storage("asset-save",row.id,row)},
+        save:async row=>{if(!await storage("asset-save",row.id,row)) throw Error("图片保存失败")},
         remove:(id,actor)=>storage("asset-delete",id,actor)
       })
     if(!enabled) return error(403,"请联系管理员开通生成权限")

@@ -57,8 +57,8 @@ main>div,.workspace{min-width:0}.workspace{display:grid;grid-template-columns:mi
 <a href="#wigs" role="tab">假发库</a>
 <a href="#scenes" role="tab">场景库</a>
 </div>
-<input hidden id="assetFile" type="file" multiple accept="image/jpeg,image/png">
-<button type="button" class="upload" id="assetPick"><b>＋</b>点击或拖入图片<br><small>JPG、PNG · 单张不超过 1.5 MB</small></button>
+<input hidden id="assetFile" type="file" multiple accept="image/jpeg,image/png,image/jpg,.jpg,.jpeg,.png">
+<button type="button" class="upload" id="assetPick"><b>＋</b>点击或拖入图片<br><small>JPG、PNG · 过大时会自动压缩</small></button>
 <p id="assetNote" role="status"></p>
 <div id="assets" class="assets"></div>
 <div class="library" hidden><h3>场景提示词</h3></div>
@@ -85,4 +85,4 @@ main>div,.workspace{min-width:0}.workspace{display:grid;grid-template-columns:mi
 </form>
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载 720p</a></div>
-</section></div></div></main><script src="app.js?v=k17"></script></html>
+</section></div></div></main><script src="app.js?v=k18"></script></html>

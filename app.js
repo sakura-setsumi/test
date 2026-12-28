@@ -412,7 +412,9 @@ async function assetBlob(id){
   if(!response.ok) throw Error('图片读取失败')
   return response.blob()
 }
+let libraryLoad=0
 async function showLibrary(kind){
+  const load=++libraryLoad
   if(currentLibrary!==kind) el('assetNote').textContent=''
   currentLibrary=kind
   const tabs=[...document.querySelectorAll('.tabs a')]
@@ -430,6 +432,7 @@ async function showLibrary(kind){
   gallery.append(hint)
   try{
     const {assets}=await request(base+'/assets?library='+encodeURIComponent(kind))
+    if(load!==libraryLoad) return
     gallery.replaceChildren()
     if(!assets.length){
       const empty=document.createElement('p')
@@ -469,31 +472,69 @@ async function showLibrary(kind){
       }
     }
   }catch(e){
+    if(load!==libraryLoad) return
     gallery.replaceChildren()
     const fail=document.createElement('p')
     fail.textContent=e.message
     gallery.append(fail)
   }
 }
+function libraryImageType(file){
+  if(file.type==='image/jpg' || file.type==='image/pjpeg') return 'image/jpeg'
+  if(file.type==='image/x-png') return 'image/png'
+  if(/^image\/(jpeg|png)$/.test(file.type)) return file.type
+  if(/\.png$/i.test(file.name)) return 'image/png'
+  if(/\.jpe?g$/i.test(file.name)) return 'image/jpeg'
+  return file.type.startsWith('image/')?'image/jpeg':''
+}
+function canvasBlob(canvas,quality){
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('图片压缩失败')),'image/jpeg',quality))
+}
+async function prepareLibraryImage(file){
+  const declared=libraryImageType(file)
+  if(!declared) throw Error((file.name||'图片')+' 不是 JPG 或 PNG')
+  if(file.size<=1500000 && /^image\/(jpeg|png)$/.test(file.type)) return file
+  if(file.size<=1500000) return new File([file],file.name||('image.'+(declared==='image/png'?'png':'jpg')),{type:declared})
+  let bitmap
+  try{bitmap=await createImageBitmap(file)}
+  catch{throw Error((file.name||'图片')+' 无法读取，请改用 JPG 或 PNG')}
+  try{
+    let width=bitmap.width, height=bitmap.height
+    for(let step=0;step<6;step++){
+      const canvas=document.createElement('canvas')
+      canvas.width=Math.max(1,Math.round(width))
+      canvas.height=Math.max(1,Math.round(height))
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
+      for(const quality of [0.86,0.74,0.62,0.5]){
+        const blob=await canvasBlob(canvas,quality)
+        if(blob.size<=1500000) return new File([blob],(file.name||'image').replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'})
+      }
+      width*=0.75
+      height*=0.75
+    }
+    throw Error((file.name||'图片')+' 压缩后仍超过 1.5 MB')
+  }finally{bitmap.close()}
+}
 async function uploadLibrary(list){
   const note=el('assetNote')
   const files=[...list]
   if(!files.length) return
+  let uploaded=0
   for(const [index,file] of files.entries()){
-    if(!/^image\/(jpeg|png)$/.test(file.type)){
-      note.textContent='已跳过不支持的图片格式'
-      continue
+    try{
+      note.textContent='正在处理 '+file.name+' · '+(index+1)+'/'+files.length
+      const prepared=await prepareLibraryImage(file)
+      note.textContent='正在上传 '+prepared.name+' · '+(index+1)+'/'+files.length
+      const form=new FormData()
+      form.append('library',currentLibrary)
+      form.append('file',prepared,prepared.name)
+      await request(base+'/assets',{method:'POST',body:form})
+      uploaded++
+    }catch(e){
+      note.textContent=e.message
+      if(uploaded) await showLibrary(currentLibrary)
+      return
     }
-    if(file.size>1500000){
-      note.textContent=file.name+' 超过 1.5 MB'
-      continue
-    }
-    note.textContent='正在上传 '+file.name+' · '+(index+1)+'/'+files.length
-    const form=new FormData()
-    form.append('library',currentLibrary)
-    form.append('file',file,file.name)
-    try{await request(base+'/assets',{method:'POST',body:form})}
-    catch(e){note.textContent=e.message;return}
   }
   note.textContent='已上传到'+libraryNames[currentLibrary]
   await showLibrary(currentLibrary)
