@@ -152,10 +152,13 @@ function addImages(list) {
     tile.title = '引用 ' + file.name
     const img = new Image()
     img.src = URL.createObjectURL(file)
+    img.alt = file.name
+    bindImagePreview(img,()=>insertImage([...el('thumbs').children].indexOf(tile)+1))
     const close = document.createElement('em')
     close.textContent = '×'
     tile.append(img, close, document.createElement("small"))
     tile.onclick = event => {
+      if(event.target===img) return
       const index = [...el('thumbs').children].indexOf(tile)+1
       if(event.target!==close) return insertImage(index)
       const field = el('prompt')
@@ -343,8 +346,10 @@ function showMentions() {
   el('thumbs').querySelectorAll('img').forEach((img,i)=>{
     const button = document.createElement('button')
     button.type = 'button'
-    button.append(img.cloneNode(), '@image_'+(i+1))
-    button.onclick = ()=>insertImage(i+1)
+    const thumb=img.cloneNode()
+    bindImagePreview(thumb,()=>insertImage(i+1))
+    button.append(thumb, '@image_'+(i+1))
+    button.onclick = e=>{if(e.target!==thumb) insertImage(i+1)}
     menu.append(button)
   })
 }
@@ -417,14 +422,66 @@ function closePreview(){
   const dialog=el('preview')
   if(dialog?.open) dialog.close()
 }
+function bindImagePreview(img,select){
+  img.draggable=false
+  img.title=select?'单击引用，双击放大':'双击放大'
+  let timer
+  if(select) img.onclick=()=>{
+    clearTimeout(timer)
+    timer=setTimeout(()=>{if(img.isConnected) select()},350)
+  }
+  img.ondblclick=()=>{
+    clearTimeout(timer)
+    openPreview(img.src,img.alt)
+  }
+}
 function openPreview(src,name){
   if(!src) return
   const dialog=el('preview')
   const img=dialog.querySelector('img')
+  let scale=1,x=0,y=0,drag=null
+  const render=()=>{
+    img.style.transform=`translate(${x}px,${y}px) scale(${scale})`
+  }
+  img.onload=()=>{
+    img.style.width=`min(94vw, ${92*img.naturalWidth/img.naturalHeight}vh)`
+  }
+  img.style.width=''
+  render()
   img.src=src
   img.alt=name
   dialog.querySelector('p').textContent=name
+  const zoomPreview=e=>{
+    if(!dialog.open || !e.ctrlKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    const next=Math.min(10,Math.max(1,scale*Math.exp(-e.deltaY*(e.deltaMode?0.05:0.002))))
+    const dx=e.clientX-dialog.clientWidth/2,dy=e.clientY-dialog.clientHeight/2
+    x=next===1?0:dx+(x-dx)*next/scale
+    y=next===1?0:dy+(y-dy)*next/scale
+    scale=next
+    render()
+  }
+  img.onpointerdown=e=>{
+    if(e.button!==0 || !e.isPrimary) return
+    img.setPointerCapture(e.pointerId)
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY}
+  }
+  img.onpointermove=e=>{
+    if(drag?.id!==e.pointerId) return
+    x+=e.clientX-drag.x
+    y+=e.clientY-drag.y
+    drag.x=e.clientX
+    drag.y=e.clientY
+    render()
+  }
+  img.onlostpointercapture=()=>{drag=null}
   dialog.showModal()
+  // 在捕获阶段拦截整个预览层的浏览器缩放，包括图片外的遮罩。
+  window.addEventListener('wheel',zoomPreview,{capture:true,passive:false})
+  dialog.addEventListener('close',()=>{
+    window.removeEventListener('wheel',zoomPreview,true)
+  },{once:true})
 }
 async function showLibrary(kind){
   const load=++libraryLoad
@@ -460,8 +517,7 @@ async function showLibrary(kind){
       const [use,remove]=card.querySelectorAll('button')
       label.textContent=asset.name
       img.alt=asset.name
-      img.title='双击放大'
-      img.ondblclick=()=>openPreview(img.src,asset.name)
+      bindImagePreview(img)
       gallery.append(card)
       assetBlob(asset.id).then(blob=>{
         const url=URL.createObjectURL(blob)
@@ -593,7 +649,7 @@ function setupNavigation(session){
   window.addEventListener('popstate',display)
   el('refreshTasks').onclick=loadTasks
   const preview=el('preview')
-  preview.onclick=e=>{if(e.target===preview || e.target.tagName==='IMG') closePreview()}
+  preview.onclick=e=>{if(e.target===preview || e.target.tagName==='BUTTON') closePreview()}
   preview.querySelector('img').ondblclick=closePreview
   el('assetPick').onclick=()=>el('assetFile').click()
   el('assetFile').onchange=e=>{uploadLibrary(e.target.files);e.target.value=''}
