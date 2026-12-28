@@ -14,8 +14,9 @@ async function checkService() {
   }
 }
 async function enter(){
-  if(!localMode){
-    try{await request(base+'/session')}
+  let session
+  {
+    try{session=await request(base+'/session')}
     catch{
       document.getElementById('connection').textContent='登录服务连接失败，请刷新'
       return
@@ -32,7 +33,43 @@ async function enter(){
     }catch{alert('退出失败，请重试')}
   }
   document.querySelector('header').append(logout)
-  checkService()
+  if(session.admin) addManagement()
+  if(session.enabled) checkService()
+  else{
+    document.getElementById('connection').textContent='等待管理员开通生成权限'
+    document.getElementById('go').disabled=true
+    report('已登录，请联系管理员开通生成权限后刷新页面。')
+  }
+}
+function addManagement(){
+  const panel=document.createElement('details')
+  panel.innerHTML='<summary style="cursor:pointer;margin:16px 0;color:#c3fa75">账号管理</summary><small>开通后，该账号生成视频的费用由当前服务承担。</small><div></div>'
+  document.querySelector('section').append(panel)
+  const list=panel.querySelector('div')
+  async function refresh(){
+    list.textContent='加载中…'
+    try{
+      const {users}=await request(base+'/users')
+      list.textContent=users.length?'':'暂无注册用户'
+      for(const user of users){
+        const row=document.createElement('div'),action=document.createElement('button')
+        row.className='row'
+        row.style.cssText='margin:10px 0;overflow-wrap:anywhere'
+        action.style.flex='none'
+        action.textContent=user.enabled?'停用生成':'开通生成'
+        action.onclick=async()=>{
+          action.disabled=true
+          try{
+            await request(base+'/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:user.name,enabled:!user.enabled})})
+            await refresh()
+          }catch(e){alert(e.message);action.disabled=false}
+        }
+        row.append(user.name,action)
+        list.append(row)
+      }
+    }catch(e){list.textContent=e.message}
+  }
+  panel.ontoggle=()=>{if(panel.open) refresh()}
 }
 enter()
 window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})

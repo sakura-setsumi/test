@@ -2,12 +2,12 @@ import worker,{Access} from "./worker.ts"
 import assert from "node:assert/strict"
 const env={TOAPIS_API_KEY:"mock",STUDIO_PASSWORD:"local"}
 const records=new Map()
-const access=new Access({storage:{get:k=>records.get(k),put:(k,v)=>records.set(k,v),delete:k=>records.delete(k),getAlarm:()=>1}})
+const access=new Access({storage:{get:k=>records.get(k),put:(k,v)=>records.set(k,v),delete:k=>records.delete(k),getAlarm:()=>1,list:({prefix})=>new Map([...records].filter(([k])=>k.startsWith(prefix)))}})
 env.ACCESS={idFromName:n=>n,get:()=>({fetch:(url,init)=>access.fetch(new Request(url,init))})}
 let cookie=''
 async function run(path,method,status,body,session=cookie){
   const headers={Origin:'https://test.fengsy.cyou',Cookie:session}
-  if(path==='login') headers['Content-Type']='application/json'
+  if(['login','register','users'].includes(path)) headers['Content-Type']='application/json'
   const req=new Request("https://example.org/api/"+path,{method,body,headers})
   if(body) req.headers.set("Content-Length",String((await req.clone().arrayBuffer()).byteLength))
   const response=await worker.fetch(req,env)
@@ -82,3 +82,17 @@ await run('videos','POST',400,refs)
 
 await run('logout','POST',200)
 await run('session','GET',401)
+
+const data=JSON.stringify({name:'新用户',password:'12345678'})
+await run('register','POST',409,JSON.stringify({name:'admin',password:'12345678'}))
+const member=(await run('register','POST',200,data)).headers.get('set-cookie').split(';')[0]
+await run('register','POST',409,data)
+await run('users','GET',403,null,member)
+await run('videos','POST',403,null,member)
+await run('login','POST',200,data)
+cookie=(await run('login','POST',200,JSON.stringify({name:'admin',password:'local'}))).headers.get('set-cookie').split(';')[0]
+assert.deepEqual(await (await run('users','GET',200)).json(),{users:[{name:'新用户',enabled:false}]})
+await run('users','POST',200,JSON.stringify({name:'新用户',enabled:true}))
+await run('videos/abc','GET',403,null,member)
+await run('videos','POST',202,form,member)
+await run('videos/abc','GET',200,null,member)

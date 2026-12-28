@@ -6,25 +6,42 @@
 form{width:min(390px,92vw);padding:32px;background:#191a1f;border:1px solid #33363b;border-radius:20px}
 strong{color:#c3fa75}label{display:block;margin-top:18px}input,button{font:inherit;color:inherit;width:100%;padding:13px;margin-top:8px;background:#101114;border:1px solid #404047;border-radius:10px;outline-color:#c3fa75}
 button{cursor:pointer;margin-top:24px;background:#c3fa75;color:#14200e;font-weight:bold}p{color:#ffaaa0;margin-bottom:0}p:empty{display:none}
+#toggle{background:none;color:#c3fa75;margin:8px 0 0;padding:8px;border:none}small{color:#bcbec7;line-height:1.6}
 </style>
 <form method="post"><strong>◩　帧间　FrameLab</strong><h1>登录</h1>
 <label>用户名<input name="name" required maxlength="40" autocomplete="username" autofocus></label>
 <label>密码<input name="password" required type="password" minlength="8" maxlength="128" placeholder="请输入密码" autocomplete="current-password"></label>
-<button>登录</button><p role="alert"></p></form>
+<button>登录</button><p role="alert"></p><button type="button" id="toggle">没有账号？注册</button><small hidden>注册后可登录工作台，生成视频需管理员开通权限。</small></form>
 <script>
 const form=document.querySelector('form'),button=form.querySelector('button')
 const localMode=['127.0.0.1','localhost'].includes(location.hostname)
-if(!localMode) form.elements.password.minLength=1
-const setup=button.textContent==='创建本地账号'
-if(setup) form.elements.password.autocomplete='new-password'
+const setup=document.documentElement.hasAttribute('data-setup')
+const toggle=document.querySelector('#toggle')
+let register=false
+function render(){
+  const title=setup?'创建本地账号':register?'注册':'登录'
+  button.textContent=document.querySelector('h1').textContent=title
+  document.title=title+' · 帧间 FrameLab'
+  toggle.hidden=setup
+  toggle.textContent=register?'已有账号？登录':'没有账号？注册'
+  form.querySelector('small').hidden=!register
+  form.querySelector('p').textContent=''
+  const password=form.elements.password
+  password.value=''
+  password.minLength=register||localMode?8:1
+  password.placeholder=register||setup?'8–128 个字符':'请输入密码'
+  password.autocomplete=register||setup?'new-password':'current-password'
+}
+toggle.onclick=()=>{register=!register;render()}
+render()
 form.onsubmit=async event=>{
   event.preventDefault()
-  button.disabled=true
+  toggle.disabled=button.disabled=true
   try{
-    const response=await fetch(localMode?'/login':'https://test-api.fengsy.cyou/api/login',{credentials:'include',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(form)),setup})})
+    const response=await fetch((localMode?'':'https://test-api.fengsy.cyou/api')+(register?'/register':'/login'),{credentials:'include',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(form)),setup})})
     if(response.ok) return location.replace('/')
     form.querySelector('p').textContent=(await response.json()).message || '请重试'
   }catch{form.querySelector('p').textContent='无法连接登录服务'}
-  finally{button.disabled=false}
+  finally{toggle.disabled=button.disabled=false}
 }
 </script></html>

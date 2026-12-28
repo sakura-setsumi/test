@@ -33,6 +33,15 @@ try{
   const headers={cookie:session.headers.get('set-cookie').split(';')[0],origin}
   assert.match(await (await fetch(origin,{headers})).text(),/data-local/)
   assert.equal((await fetch(origin+'/api/health',{headers})).status,200)
+  const register=()=>fetch(origin+'/register',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({name:'会员',password:'12345678'})})
+  const member=await register()
+  assert.equal(member.status,200)
+  assert.equal((await register()).status,409)
+  const guest={cookie:member.headers.get('set-cookie').split(';')[0],origin}
+  assert.equal((await fetch(origin+'/api/users',{headers:guest})).status,403)
+  assert.equal((await fetch(origin+'/api/videos',{headers:guest,method:'POST'})).status,403)
+  assert.equal((await fetch(origin+'/api/users',{headers,method:'POST',body:JSON.stringify({name:'会员',enabled:true})})).status,200)
+  assert.equal((await (await fetch(origin+'/api/session',{headers:guest})).json()).enabled,true)
   assert.equal((await fetch(origin+'/logout',{headers,method:'POST'})).status,200)
   assert.equal((await fetch(origin+'/api/health',{headers})).status,401)
   console.log('本地登录测试通过')

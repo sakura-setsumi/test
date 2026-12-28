@@ -24,22 +24,44 @@ export default {
     if(req.method==="POST" && req.headers.get("Origin")!=="https://test.fengsy.cyou")
       return error(403,"请求来源无效")
     const stub=env.ACCESS.get(env.ACCESS.idFromName("studio"))
-    async function storage(op:string,key:string){
-      const res=await stub.fetch("https://internal/",{method:"POST",body:JSON.stringify({op,key})})
+    async function storage(op:string,key:string,value?:any){
+      const res=await stub.fetch("https://internal/",{method:"POST",body:JSON.stringify({op,key,value})})
       if(!res.ok) throw Error("会话服务异常")
       return await res.json()
     }
     const cookie=(token:string,age:number)=>headers.set("Set-Cookie",
       "__Host-fl="+token+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+age)
-    if(path==="/api/login" && req.method==="POST"){
+    const register=path==="/api/register"
+    if((register || path==="/api/login") && req.method==="POST"){
       if(!req.headers.get("Content-Type")?.startsWith("application/json") ||
          Number(req.headers.get("Content-Length")||Infinity)>4096) return error(400,"登录请求无效")
       const ip=await digest(req.headers.get("CF-Connecting-IP")||"unknown")
       if(!await storage("attempt","limit:"+ip)) return error(429,"尝试过于频繁，请稍后重试")
       const body=await req.json().catch(()=>null) as any
-      if(body?.name!=="admin" || body.password!==env.STUDIO_PASSWORD) return error(401,"用户名或密码错误")
+      const name=typeof body?.name==="string"?body.name.trim():""
+      const password=body?.password
+      if(!name || name.length>40 || typeof password!=="string" || !password)
+        return error(400,"请填写用户名和密码")
+      if(register && (password.length<8 || password.length>128))
+        return error(400,"密码长度为 8–128 个字符")
+      if(name.toLowerCase()==="admin"){
+        if(register) return error(409,"用户名已被使用")
+        if(name!=="admin" || password!==env.STUDIO_PASSWORD) return error(401,"用户名或密码错误")
+      }else{
+        const key="user:"+name
+        const account=await storage("get",key)
+        if(register && account) return error(409,"用户名已被使用")
+        const salt=account?.salt || crypto.randomUUID()
+        const enc=new TextEncoder()
+        const secret=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"])
+        const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc.encode(salt),iterations:100000},secret,256)
+        const hash=await digest(Array.from(new Uint8Array(bits)).join(","))
+        if(register){
+          if(!await storage("register",key,{name,salt,hash,enabled:false})) return error(409,"用户名已被使用")
+        }else if(hash!==account?.hash) return error(401,"用户名或密码错误")
+      }
       const token=crypto.randomUUID()
-      await storage("create","session:"+await digest(token))
+      await storage("create","session:"+await digest(token),name)
       cookie(token,86400)
       return json(200,{ok:true})
     }
@@ -50,13 +72,27 @@ export default {
       cookie("",0)
       return json(200,{ok:true})
     }
-    if(!key || !await storage("valid",key)) return error(401,"请重新登录")
-    if(path==="/api/session" && req.method==="GET") return json(200,{name:"admin"})
-    return studio(req,env,headers)
+    const name=key && await storage("valid",key)
+    if(!name) return error(401,"请重新登录")
+    const admin=name==="admin"
+    const enabled=admin || !!(await storage("get","user:"+name))?.enabled
+    if(path==="/api/session") return json(200,{name,admin,enabled})
+    if(path==="/api/users"){
+      if(!admin) return error(403,"仅管理员可操作")
+      if(req.method==="GET") return json(200,{users:await storage("list","user:")})
+      if(req.method!=="POST" || Number(req.headers.get("Content-Length")||Infinity)>1024) return error(400,"请求无效")
+      const input=await req.json().catch(()=>null) as any
+      if(typeof input?.name!=="string" || typeof input.enabled!=="boolean" ||
+        !await storage("enable","user:"+input.name,input.enabled)) return error(400,"账号无效")
+      return json(200,{ok:true})
+    }
+    if(!enabled) return error(403,"请联系管理员开通生成权限")
+    return studio(req,env,headers,admin?undefined:async(id,save)=>save?
+      storage("save","owner:"+id,name):(await storage("get","owner:"+id))===name)
   }
 }
 
-export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:Headers){
+export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:Headers,owns?:(id:string,save:boolean)=>Promise<any>){
     const path=new URL(req.url).pathname
     const json = (status:number,data:object) => Response.json(data,{status,headers})
     const error = (status:number,message:string) => json(status,{message})
@@ -143,8 +179,10 @@ export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:
         const id = job.id || job.task_id
         if(!id || !validId.test(id)) return error(502,"未收到任务编号，请检查 ToAPIs 记录后再试")
         stage="记录任务归属"
+        if(owns) await owns(id,true)
         return json(202,{id})
       }
+      if(owns && !await owns(task![1],false)) return error(403,"无权查看该任务")
       const state = await upstream(videos+"/"+task![1])
       if(state.status==="failed") return json(200,{status:"failed",message:"生成失败，请在 ToAPIs 查看任务详情"})
       if(state.status!=="completed") return json(200,{status:state.status==="queued"?"queued":"processing"})
@@ -164,17 +202,24 @@ export class Access {
   store:any
   constructor(state:any) { this.store=state.storage }
   async fetch(req:Request) {
-    const {op,key}=await req.json() as any
+    const {op,key,value}=await req.json() as any
     const now=Date.now()
     if(op==="delete") return Response.json(await this.store.delete(key))
+    if(op==="list") return Response.json(Array.from((await this.store.list({prefix:key})).values(),(u:any)=>({name:u.name,enabled:u.enabled})))
     const entry=await this.store.get(key)
-    if(op==="valid") return Response.json(entry?.expires>now)
+    if(op==="get") return Response.json(entry??null)
+    if(op==="register" || op==="save" || op==="enable"){
+      if((op==="register" && entry) || (op==="enable" && !entry)) return Response.json(false)
+      await this.store.put(key,op==="enable"?{...entry,enabled:value}:value)
+      return Response.json(true)
+    }
+    if(op==="valid") return Response.json(entry?.expires>now ? entry.name || "admin" : null)
     if(op==="attempt"){
       const limit=entry?.expires>now?entry:{count:0,expires:now+60000}
       if(limit.count>=10) return Response.json(false)
       limit.count++
       await this.store.put(key,limit)
-    }else await this.store.put(key,{expires:now+86400000})
+    }else await this.store.put(key,{name:value,expires:now+86400000})
     if(!await this.store.getAlarm()) await this.store.setAlarm(now+3600000)
     return Response.json(true)
   }
