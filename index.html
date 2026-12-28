@@ -28,7 +28,11 @@ main>div,.workspace{min-width:0}.workspace{display:grid;grid-template-columns:mi
 .assets{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin:16px 0}
 .assets p{grid-column:1/-1;margin:0}
 .assets figure{margin:0;background:#202126;border:1px solid #36373e;border-radius:14px;overflow:hidden}
-.assets img{width:100%;height:160px;object-fit:cover}
+.assets img{width:100%;height:160px;object-fit:cover;cursor:zoom-in}
+.preview{border:0;padding:0;background:transparent;max-width:96vw;max-height:96vh}
+.preview::backdrop{background:#000c}
+.preview img{width:auto;height:auto;max-width:92vw;max-height:86vh;object-fit:contain;cursor:zoom-out;border-radius:12px}
+.preview p{margin:10px 0 0;text-align:center}
 .assets figcaption{padding:10px;display:grid;gap:8px}
 .assets small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .assets .controls{margin:0}
@@ -61,6 +65,7 @@ main>div,.workspace{min-width:0}.workspace{display:grid;grid-template-columns:mi
 <button type="button" class="upload" id="assetPick"><b>＋</b>点击或拖入图片<br><small>JPG、PNG · 过大时会自动压缩</small></button>
 <p id="assetNote" role="status"></p>
 <div id="assets" class="assets"></div>
+<dialog id="preview" class="preview"><img alt=""><p></p></dialog>
 <div class="library" hidden><h3>场景提示词</h3></div>
 </section>
 <section id="tasks" hidden><div class="row"><h2>任务管理</h2><button id="refreshTasks">刷新列表</button></div><p>最近 100 条任务 · 点击查询状态，成片链接有时效，请及时保存。</p><div id="history" aria-live="polite"></div></section>
@@ -85,4 +90,4 @@ main>div,.workspace{min-width:0}.workspace{display:grid;grid-template-columns:mi
 </form>
 <section><h2>成片预览</h2><div class="screen"><div id="empty"><b>▷</b><p>生成后可在这里播放成片</p></div><video hidden controls playsinline id="output"></video></div>
 <div class="row"><p id="status" role="status">等待生成 · MP4</p><a id="save" aria-disabled="true" download="FrameLab.mp4">↓ 下载 720p</a></div>
-</section></div></div></main><script src="app.js?v=k18"></script></html>
+</section></div></div></main><script src="app.js?v=k19"></script></html>

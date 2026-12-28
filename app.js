@@ -413,8 +413,22 @@ async function assetBlob(id){
   return response.blob()
 }
 let libraryLoad=0
+function closePreview(){
+  const dialog=el('preview')
+  if(dialog?.open) dialog.close()
+}
+function openPreview(src,name){
+  if(!src) return
+  const dialog=el('preview')
+  const img=dialog.querySelector('img')
+  img.src=src
+  img.alt=name
+  dialog.querySelector('p').textContent=name
+  dialog.showModal()
+}
 async function showLibrary(kind){
   const load=++libraryLoad
+  closePreview()
   if(currentLibrary!==kind) el('assetNote').textContent=''
   currentLibrary=kind
   const tabs=[...document.querySelectorAll('.tabs a')]
@@ -446,6 +460,8 @@ async function showLibrary(kind){
       const [use,remove]=card.querySelectorAll('button')
       label.textContent=asset.name
       img.alt=asset.name
+      img.title='双击放大'
+      img.ondblclick=()=>openPreview(img.src,asset.name)
       gallery.append(card)
       assetBlob(asset.id).then(blob=>{
         const url=URL.createObjectURL(blob)
@@ -576,6 +592,9 @@ function setupNavigation(session){
   }
   window.addEventListener('popstate',display)
   el('refreshTasks').onclick=loadTasks
+  const preview=el('preview')
+  preview.onclick=e=>{if(e.target===preview || e.target.tagName==='IMG') closePreview()}
+  preview.querySelector('img').ondblclick=closePreview
   el('assetPick').onclick=()=>el('assetFile').click()
   el('assetFile').onchange=e=>{uploadLibrary(e.target.files);e.target.value=''}
   el('assetPick').ondragover=e=>e.preventDefault()
