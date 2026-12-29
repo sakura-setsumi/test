@@ -177,6 +177,13 @@ for(const select of document.querySelectorAll('#editor select')){
     if(!menu.hidden) return close()
     document.querySelectorAll('.select-menu:not([hidden])').forEach(other=>{other.hidden=true;other.previousElementSibling.setAttribute('aria-expanded','false')})
     render();menu.hidden=false;trigger.setAttribute('aria-expanded','true')
+    const rect=trigger.getBoundingClientRect(), height=Math.min(132,select.options.length*40+12)
+    menu.style.width=rect.width+'px'
+    menu.style.left=rect.left+'px'
+    menu.style.maxHeight=Math.min(height,Math.max(40,Math.max(rect.top-12,innerHeight-rect.bottom-12)))+'px'
+    menu.style.top=(innerHeight-rect.bottom>=height+6?rect.bottom+6:Math.max(6,rect.top-Math.min(height,rect.top-12)-6))+'px'
+    const selected=menu.querySelector('[aria-selected=true]')
+    if(selected) menu.scrollTop=selected.offsetTop-menu.clientHeight/2+selected.offsetHeight/2
   }
   trigger.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(menu.hidden) trigger.click();menu.querySelector('[aria-selected=true]')?.focus()}}
   menu.onkeydown=e=>{
@@ -185,6 +192,8 @@ for(const select of document.querySelectorAll('#editor select')){
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus()}
   }
   document.addEventListener('click',e=>{if(!wrap.contains(e.target)) close()})
+  window.addEventListener('resize',close)
+  window.addEventListener('scroll',e=>{if(!menu.contains(e.target)) close()},true)
   render()
 }
 function previewRatio(ratio){
