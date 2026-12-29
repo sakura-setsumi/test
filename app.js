@@ -162,9 +162,8 @@ function setImage(slot,file){
 for(const slot of slots){
   const tile=document.createElement('div')
   tile.className='material'
-  tile.innerHTML='<b></b><small></small><input hidden type="file" accept="image/jpeg,image/png"><img hidden><button type="button"></button><button type="button">从库选择</button><button type="button" class="remove" hidden>×</button>'
+  tile.innerHTML='<b></b><input hidden type="file" accept="image/jpeg,image/png"><img hidden><button type="button"></button><button type="button">从库选择</button><button type="button" class="remove" hidden>×</button>'
   tile.querySelector('b').textContent=slot.label
-  tile.querySelector('small').textContent=slot.tag
   const input=tile.querySelector('input'),img=tile.querySelector('img')
   const [pick,browse,remove]=tile.querySelectorAll('button')
   Object.assign(slot,{img,pick,remove})
