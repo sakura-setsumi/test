@@ -13,7 +13,8 @@ const db=new DatabaseSync(process.env.FRAMELAB_DB || 'framelab.sqlite')
 db.exec(`CREATE TABLE IF NOT EXISTS account(id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, salt TEXT, hash BLOB);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires INTEGER);`)
 db.exec(`CREATE TABLE IF NOT EXISTS members(name TEXT PRIMARY KEY,salt TEXT,hash BLOB,enabled INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS owners(id TEXT PRIMARY KEY,name TEXT);`)
+CREATE TABLE IF NOT EXISTS owners(id TEXT PRIMARY KEY,name TEXT);
+CREATE TABLE IF NOT EXISTS task_materials(id TEXT PRIMARY KEY,urls TEXT NOT NULL);`)
 if(!db.prepare('PRAGMA table_info(sessions)').all().some(c=>c.name==='member'))
   db.exec('ALTER TABLE sessions ADD COLUMN member TEXT')
 for(const table of ['account','members']){
@@ -143,8 +144,10 @@ createServer(async(req,res)=>{
       return send(200,{})
     }
     if(path==='/api/tasks' && req.method==='GET'){
-      const tasks=admin?db.prepare('SELECT id,name AS owner FROM owners ORDER BY rowid DESC LIMIT 100').all():
-        db.prepare('SELECT id,name AS owner FROM owners WHERE name=? ORDER BY rowid DESC LIMIT 100').all(name)
+      const sql='SELECT o.id,o.name AS owner,m.urls FROM owners o LEFT JOIN task_materials m ON m.id=o.id'
+      const rows=admin?db.prepare(sql+' ORDER BY o.rowid DESC LIMIT 100').all():
+        db.prepare(sql+' WHERE o.name=? ORDER BY o.rowid DESC LIMIT 100').all(name)
+      const tasks=rows.map(({urls,...task})=>urls?{...task,materials:JSON.parse(urls)}:task)
       return send(200,{tasks})
     }
     if(path==='/api/assets' || path.startsWith('/api/assets/')){
@@ -184,8 +187,8 @@ createServer(async(req,res)=>{
     for(const key of ['content-type','content-length']) if(req.headers[key]) headers.set(key,req.headers[key])
     const response=await studio(new Request(origin+path,{
       method:req.method,headers,body:req.method==='POST'?Readable.toWeb(req):undefined,duplex:'half'
-    }),env,new Headers(),async(id,save)=>save?
-      db.prepare('INSERT OR REPLACE INTO owners VALUES(?,?)').run(id,name):
+    }),env,new Headers(),async(id,save,materials)=>save?
+      (db.prepare('INSERT OR REPLACE INTO owners VALUES(?,?)').run(id,name),db.prepare('INSERT OR REPLACE INTO task_materials VALUES(?,?)').run(id,JSON.stringify(materials||[]))):
       admin || db.prepare('SELECT name FROM owners WHERE id=?').get(id)?.name===name)
     res.writeHead(response.status,Object.fromEntries([...response.headers].filter(([k])=>!k.startsWith('access-control-'))))
     if(response.body) Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res)

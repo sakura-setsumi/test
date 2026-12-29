@@ -190,12 +190,12 @@ export default {
         remove:(id,actor)=>storage("asset-delete",id,actor)
       })
     if(!enabled) return error(403,"请联系管理员开通生成权限")
-    return studio(req,env,headers,async(id,save)=>save?
-      storage("save","owner:"+id,name):admin || (await storage("get","owner:"+id))===name)
+    return studio(req,env,headers,async(id,save,materials)=>save?
+      storage("save","owner:"+id,{owner:name,materials}):admin || (await storage("get","owner:"+id))===name)
   }
 }
 
-export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:Headers,owns?:(id:string,save:boolean)=>Promise<any>){
+export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:Headers,owns?:(id:string,save:boolean,materials?:string[])=>Promise<any>){
     const path=new URL(req.url).pathname
     const json = (status:number,data:object) => Response.json(data,{status,headers})
     const error = (status:number,message:string) => json(status,{message})
@@ -285,7 +285,7 @@ export async function studio(req:Request,env:Pick<Env,"TOAPIS_API_KEY">,headers:
         const id = job.id || job.task_id
         if(!id || !validId.test(id)) return error(502,"未收到任务编号，请检查 ToAPIs 记录后再试")
         stage="记录任务归属"
-        if(owns) await owns(id,true)
+        if(owns) await owns(id,true,input.image_urls || [])
         return json(202,{id})
       }
       if(owns && !await owns(task![1],false)) return error(403,"无权查看该任务")
@@ -312,6 +312,7 @@ export class Access {
     state.blockConcurrencyWhile(async()=>{
       await this.importLegacy(state)
       await this.ensureLibrary()
+      await this.db.prepare("CREATE TABLE IF NOT EXISTS task_materials(id TEXT PRIMARY KEY NOT NULL, urls TEXT NOT NULL)").run()
       if(await this.db.prepare("SELECT id FROM migration WHERE id=2").first()) return
       if(!env.STUDIO_PASSWORD) throw Error("缺少首次迁移所需的管理员密钥")
       const salt=crypto.randomUUID()
@@ -363,9 +364,12 @@ export class Access {
     const query=(sql:string,...args:any[])=>this.db.prepare(sql).bind(...args)
     const changed=async(sql:string,...args:any[])=>Response.json((await query(sql,...args).run()).meta.changes>0)
     switch(op){
-      case "tasks": return Response.json((await (value?
-        this.db.prepare("SELECT id,owner FROM tasks ORDER BY rowid DESC LIMIT 100"):
-        query("SELECT id,owner FROM tasks WHERE owner=? ORDER BY rowid DESC LIMIT 100",key)).all()).results)
+      case "tasks": {
+        const rows=(await (value?
+          this.db.prepare("SELECT t.id,t.owner,m.urls FROM tasks t LEFT JOIN task_materials m ON m.id=t.id ORDER BY t.rowid DESC LIMIT 100"):
+          query("SELECT t.id,t.owner,m.urls FROM tasks t LEFT JOIN task_materials m ON m.id=t.id WHERE t.owner=? ORDER BY t.rowid DESC LIMIT 100",key)).all()).results
+        return Response.json(rows.map(({urls,...task}:any)=>urls?{...task,materials:JSON.parse(urls)}:task))
+      }
       case "list": return Response.json((await this.db.prepare("SELECT name,role,enabled FROM users ORDER BY role,name").all()).results
         .map((u:any)=>({...u,enabled:u.role==="admin" || !!u.enabled})))
       case "get": return Response.json(key.startsWith("user:")?
@@ -384,7 +388,13 @@ export class Access {
         return Response.json(result[0].meta.changes>0)
       }
       case "enable": return changed("UPDATE users SET enabled=? WHERE name=? AND role='user'",Number(value),id)
-      case "save": return changed("INSERT INTO tasks VALUES(?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner",id,value)
+      case "save": {
+        await this.db.batch([
+          query("INSERT INTO tasks VALUES(?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner",id,value.owner),
+          query("INSERT INTO task_materials(id,urls) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET urls=excluded.urls",id,JSON.stringify(value.materials||[]))
+        ])
+        return Response.json(true)
+      }
       case "valid": return Response.json((await query("SELECT name FROM sessions WHERE token_hash=? AND expires>?",id,now).first())?.name??null)
       case "create": return changed("INSERT INTO sessions SELECT ?,name,? FROM users WHERE name=? AND hash=?",id,now+86400000,value.name,value.hash)
       case "delete": return changed("DELETE FROM sessions WHERE token_hash=?",id)

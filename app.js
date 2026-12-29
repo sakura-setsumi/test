@@ -136,10 +136,57 @@ function changeModel(){
   const duration=Math.max(from,Math.min(to,Number(times.value)||5))
   times.replaceChildren()
   for(let i=from;i<=to;i++) times.add(new Option(i+' 秒',i,false,i===duration))
+  times.dispatchEvent(new Event('change'))
   el('modelNote').textContent=muse?'4–30 秒 · 图片引用自动转换为 Muse 格式':'3–20 秒'
 }
 el('model').onchange=changeModel
 changeModel()
+// Keep the native select as the source of truth while providing a consistent menu.
+for(const select of document.querySelectorAll('#editor select')){
+  const wrap=document.createElement('div'), trigger=document.createElement('button'), menu=document.createElement('div')
+  wrap.className='select-wrap'
+  select.before(wrap)
+  wrap.append(select,trigger,menu)
+  trigger.type='button'
+  trigger.className='select-trigger'
+  trigger.setAttribute('aria-haspopup','listbox')
+  trigger.setAttribute('aria-expanded','false')
+  trigger.setAttribute('aria-label',document.querySelector('label[for="'+select.id+'"]')?.textContent||'选择')
+  document.querySelector('label[for="'+select.id+'"]')?.addEventListener('click',e=>{e.preventDefault();trigger.focus()})
+  menu.className='select-menu'
+  menu.setAttribute('role','listbox')
+  menu.hidden=true
+  const close=()=>{menu.hidden=true;trigger.setAttribute('aria-expanded','false')}
+  const render=()=>{
+    trigger.textContent=select.selectedOptions[0]?.textContent||'请选择'
+    menu.replaceChildren()
+    for(const option of select.options){
+      const item=document.createElement('button')
+      item.type='button'
+      item.textContent=option.textContent
+      item.setAttribute('role','option')
+      item.setAttribute('aria-selected',String(option.selected))
+      item.onclick=()=>{select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));close();trigger.focus()}
+      menu.append(item)
+    }
+  }
+  select.tabIndex=-1
+  select.setAttribute('aria-hidden','true')
+  select.addEventListener('change',render)
+  trigger.onclick=()=>{
+    if(!menu.hidden) return close()
+    document.querySelectorAll('.select-menu:not([hidden])').forEach(other=>{other.hidden=true;other.previousElementSibling.setAttribute('aria-expanded','false')})
+    render();menu.hidden=false;trigger.setAttribute('aria-expanded','true')
+  }
+  trigger.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(menu.hidden) trigger.click();menu.querySelector('[aria-selected=true]')?.focus()}}
+  menu.onkeydown=e=>{
+    const items=[...menu.querySelectorAll('button')], index=items.indexOf(document.activeElement)
+    if(e.key==='Escape'){e.preventDefault();close();trigger.focus()}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus()}
+  }
+  document.addEventListener('click',e=>{if(!wrap.contains(e.target)) close()})
+  render()
+}
 function previewRatio(ratio){
   document.querySelector('.screen').classList.toggle('landscape',ratio==='16:9')
 }
@@ -660,30 +707,48 @@ async function loadTasks(){
   try{
     const {tasks}=await request(base+'/tasks')
     list.textContent=tasks.length?'':'暂无任务。生成视频后，任务会显示在这里。'
+    const updates=[]
     for(const task of tasks){
       const row=document.createElement('article')
-      row.innerHTML='<div class="row"><div><b></b><br><small></small></div><button>查询状态</button></div><p role="status"></p>'
+      row.innerHTML='<div class="task-result">正在查询成片…</div><div class="task-info"><div class="task-head"><b></b><span class="task-status">查询中</span></div><div class="task-id"></div><div>参考素材</div><div class="task-materials"></div><div class="task-actions"><button type="button">刷新状态</button></div></div>'
       row.querySelector('b').textContent=task.owner
-      row.querySelector('small').textContent=task.id
-      const check=row.querySelector('button'),status=row.querySelector('p')
-      check.onclick=async()=>{
+      row.querySelector('.task-id').textContent=task.id
+      const check=row.querySelector('button'),status=row.querySelector('.task-status'),result=row.querySelector('.task-result'),materials=row.querySelector('.task-materials'),actions=row.querySelector('.task-actions')
+      if(!task.materials?.length) materials.textContent='此任务未保存素材'
+      else task.materials.forEach((url,i)=>{
+        const figure=document.createElement('figure'),img=document.createElement('img'),caption=document.createElement('figcaption')
+        img.src=url;img.alt=['角色','假发','场景'][i]||'素材 '+(i+1);img.loading='lazy';img.onerror=()=>{img.alt='素材已失效'};bindImagePreview(img)
+        caption.textContent=img.alt;figure.append(img,caption);materials.append(figure)
+      })
+      const update=async()=>{
         check.disabled=true
         status.textContent='查询中…'
-        row.querySelector('video')?.remove()
         try{
           const state=await request(api+'/'+encodeURIComponent(task.id))
           status.textContent=({queued:'排队中',processing:'生成中',failed:'生成失败',completed:'已完成'})[state.status]||'状态未知'
+          result.replaceChildren()
+          actions.querySelector('a')?.remove()
           if(state.status==='completed'){
             const video=document.createElement('video')
             video.controls=true
             video.playsInline=true
+            video.preload='metadata'
             video.src=state.url
-            row.append(video)
-          }
-        }catch(e){status.textContent=e.message}
+            result.append(video)
+            const download=document.createElement('a')
+            download.href=api+'/'+encodeURIComponent(task.id)+'/download'
+            download.textContent='下载成片'
+            actions.append(download)
+          }else result.textContent=state.status==='failed'?'生成失败':'成片生成中'
+        }catch(e){status.textContent='查询失败';result.textContent=e.message}
         finally{check.disabled=false}
       }
+      check.onclick=update
+      updates.push(update)
       list.append(row)
     }
+    // Limit concurrent upstream requests when opening a long history.
+    let next=0
+    await Promise.all(Array.from({length:Math.min(4,updates.length)},async()=>{while(next<updates.length) await updates[next++]()}))
   }catch(e){list.textContent=e.message}
 }

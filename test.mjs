@@ -172,7 +172,7 @@ assert.ok((await (await run('tasks','GET',200)).json()).tasks.some(t=>t.owner===
 await run('videos/abc','GET',403,null,member)
 await run('videos','POST',202,form,member)
 await run('videos/abc','GET',200,null,member)
-assert.deepEqual((await (await run('tasks','GET',200,null,member)).json()).tasks,[{id:'abc',owner:'新用户'}])
+assert.deepEqual((await (await run('tasks','GET',200,null,member)).json()).tasks,[{id:'abc',owner:'新用户',materials:['https://media.example/file']}])
 
 await run('users','POST',400,JSON.stringify({name:'admin',enabled:false}))
 const change=(name,patch,status=200)=>run('users','POST',status,JSON.stringify({name,...patch}))
